@@ -9,6 +9,20 @@ service cloud.firestore {
         && resource.data.date is string && resource.data.blocks is list);
       allow list, write: if false;
     }
+    match /garmin_wods/{day} {
+      // The IAM publisher creates this private verification copy after validating
+      // the full timer. Equality covers nested moves, targets and drill maps.
+      function verifiedTimer() {
+        let timer = resource.data;
+        return timer.keys().hasOnly(['schemaVersion', 'status', 'date', 'blocks'])
+          && timer.schemaVersion is int && timer.schemaVersion == 1
+          && timer.status == 'published' && timer.date == day && timer.blocks is list
+          && timer == get(/databases/$(database)/documents/garmin_wods/$(day)/publication/verified).data;
+      }
+      allow get: if day.matches('20([0-9]{2}-((01|03|05|07|08|10|12)-(0[1-9]|[12][0-9]|3[01])|(04|06|09|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-8]))|([02468][048]|[13579][26])-02-29)')
+        && (resource == null || verifiedTimer());
+      allow list, write: if false;
+    }
     function isOwner(userId) {
       return request.auth != null && request.auth.uid == userId
         && !exists(/databases/$(database)/documents/accountDeletions/$(userId));
