@@ -2,6 +2,13 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /garmin_wods/current {
+      allow get: if resource == null || (resource.data.keys().hasAll(['schemaVersion', 'status', 'date', 'blocks'])
+        && resource.data.keys().hasOnly(['schemaVersion', 'status', 'date', 'blocks'])
+        && resource.data.schemaVersion == 1 && resource.data.status == 'published'
+        && resource.data.date is string && resource.data.blocks is list);
+      allow list, write: if false;
+    }
     function isOwner(userId) {
       return request.auth != null && request.auth.uid == userId
         && !exists(/databases/$(database)/documents/accountDeletions/$(userId));
