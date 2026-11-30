@@ -167,11 +167,14 @@ function verifyConnection(root, auth, ownerId, deviceId, device, data, now, requ
 }
 
 export function reduceDisplayRecovery(state, auth, action, raw, now, {requestStartedAtMs = now, authRecords} = {}) {
+  return applyDisplayRecovery(structuredClone(state || {}), auth, action, raw, now, {requestStartedAtMs, authRecords});
+}
+
+function applyDisplayRecovery(root, auth, action, raw, now, {requestStartedAtMs, authRecords}) {
   const display = action === 'verify' || action === 'report';
   const legacyDisplay = action === 'verify' && !anonymous(auth);
   requireActor(auth, display && !legacyDisplay);
   const data = input(raw, action === 'pair' ? ['operationId'] : ['deviceId', 'operationId']);
-  const root = structuredClone(state || {});
   const ownerId = display && !legacyDisplay ? root.displayAccess?.[auth.uid]?.ownerId : auth.uid;
   if (!key(ownerId)) fail('connection_missing');
   available(root, auth.uid, ownerId);
@@ -336,6 +339,8 @@ function unpair(root, ownerId, data, now) {
       root.displayConnectionRevocations[uid][access.pairingCode] = {
         ownerId, deviceId: data.deviceId, revokedAtMs: now, operationId: data.operationId};
     }
+    if (root.displayVerifiedOwners?.[uid]?.ownerId === ownerId &&
+        root.displayVerifiedOwners[uid].deviceId === data.deviceId) delete root.displayVerifiedOwners[uid];
     delete root.displayAccess[uid];
     if (root.displayResumeGrants) delete root.displayResumeGrants[uid];
   }
@@ -351,6 +356,79 @@ function unpair(root, ownerId, data, now) {
   audit(root, {ownerId, deviceId: data.deviceId, operationId: data.operationId, path: 'owner_unpair',
     before: binding(device), after: null, data, now});
   return {root, result};
+}
+
+// Called inside the existing global registration transaction, after it has
+// checked forward and reverse uniqueness. A deleted device loses its proof.
+function rememberVerifiedBinding(root, auth, result) {
+  const {ownerId, deviceId, recoveryProtocol} = result;
+  const device = root.users[ownerId].devices[deviceId];
+  const {pairedAtMs, pairingCode} = device;
+  if (device.id !== deviceId || device.paired !== true || !Number.isSafeInteger(pairedAtMs) ||
+      pairedAtMs <= 0 || typeof pairingCode !== 'string' || !/^\d{6}$/.test(pairingCode)) return;
+  const operationId = device.connectionVerification?.operationId;
+  const operations = root.displayConnectionOperations?.[ownerId];
+  const receipt = operations?.[operationId];
+  if (!receipt || receipt.actorUid !== auth.uid || receipt.deviceId !== deviceId ||
+      receipt.action !== 'verify') return;
+  if (recoveryProtocol === 1) {
+    const access = root.displayAccess[auth.uid];
+    if (access.pairedAtMs !== pairedAtMs || access.pairingCode !== pairingCode) return;
+    root.displayVerifiedOwners ??= {};
+    root.displayVerifiedOwners[auth.uid] = {ownerId, deviceId};
+  }
+  // Only Admin can mark an enrollment receipt. Historical arbitrary device
+  // fields alone cannot establish a registration after the rules upgrade.
+  operations[operationId] = {...receipt, enrolledAtPairing: {pairingCode, pairedAtMs}};
+  device.verifiedRegistration = {actorUid: auth.uid, recoveryProtocol, pairingCode, pairedAtMs, operationId};
+}
+
+// Isolate each verification within a batch. Only these branches can be
+// changed by verify, enrollment, missing-UID repair or resume authorization.
+function verificationDraft(state, auth, data, authRecords) {
+  const ownerId = anonymous(auth) ? state.displayAccess?.[auth?.uid]?.ownerId : auth?.uid;
+  const user = state.users?.[ownerId], deviceId = data?.deviceId;
+  const device = user?.devices?.[deviceId];
+  const root = {...state};
+  if (device) {
+    root.users = {...state.users, [ownerId]: {...user, devices: {...user.devices, [deviceId]: {...device}}}};
+  }
+  root.displayConnectionOperations = {...state.displayConnectionOperations,
+    [ownerId]: {...state.displayConnectionOperations?.[ownerId]}};
+  if (state.displayVerifiedOwners) root.displayVerifiedOwners = {...state.displayVerifiedOwners};
+  if (anonymous(auth) && device && !device.displayUid && state.displayConnectionAudit) {
+    root.displayConnectionAudit = {...state.displayConnectionAudit};
+  }
+  if (authRecords && state.displayResumePolicy?.authoritativeAuthMirror === true) {
+    root.authAccess = {...state.authAccess};
+    if (anonymous(auth)) root.displayResumeGrants = {...state.displayResumeGrants};
+    else root.ownerDisplayResumeGrants = {...state.ownerDisplayResumeGrants,
+      [ownerId]: {...state.ownerDisplayResumeGrants?.[ownerId]}};
+  }
+  return root;
+}
+
+export async function verifyDisplayBatch(database, requests, enroll) {
+  let outcomes;
+  const transaction = await database.ref().transaction(current => {
+    outcomes = [];
+    if (current === null) return null;
+    let state = current;
+    for (const {auth, data, options} of requests) {
+      try {
+        const draft = verificationDraft(state, auth, data, options.authRecords);
+        const reduced = applyDisplayRecovery(draft, auth, 'verify', data, Date.now(), options);
+        if (enroll) rememberVerifiedBinding(draft, auth, reduced.result);
+        state = draft;
+        outcomes.push({result: reduced.result});
+      } catch (error) { outcomes.push({error}); }
+    }
+    return state === current ? undefined : state;
+  }, undefined, false);
+  if (outcomes?.length !== requests.length || (!transaction.committed && outcomes.some(o => !o.error))) {
+    fail('connection_missing');
+  }
+  return outcomes;
 }
 
 export async function mutateDisplayConnection(database, auth, action, data, {now = Date.now, requestStartedAtMs = now(), authRecords} = {}) {
@@ -370,12 +448,31 @@ export async function mutateDisplayConnection(database, auth, action, data, {now
   return result;
 }
 
+// Admin imports and older trusted writers bypass client rules. Invalidate an
+// enrollment when their identity-change event points a second binding at it.
+// Delayed events can force a fresh audit, but never issue a new registration.
+async function invalidateConflictingEnrollment(database, event, kind, after) {
+  if (kind === 'access' && key(after?.ownerId) && key(after.deviceId)) {
+    const cert = database.ref(`users/${after.ownerId}/devices/${after.deviceId}/verifiedRegistration`);
+    await cert.transaction(current => current === null ? null :
+      (current.recoveryProtocol === 0 || current.actorUid !== event.params.displayUid ? null : undefined));
+  }
+  if (kind === 'device' && after?.paired === true && key(after.displayUid)) {
+    const pin = (await database.ref(`displayVerifiedOwners/${after.displayUid}`).get()).val();
+    if (!key(pin?.ownerId) || !key(pin.deviceId) ||
+        (pin.ownerId === event.params.ownerId && pin.deviceId === event.params.deviceId)) return;
+    const cert = database.ref(`users/${pin.ownerId}/devices/${pin.deviceId}/verifiedRegistration`);
+    await cert.transaction(current => current === null || current.actorUid === after.displayUid ? null : undefined);
+  }
+}
+
 // Also audit identity changes from supported old clients/server functions. The
 // event ID makes retries idempotent; a trigger cannot assert an unknown actor.
 export async function auditDisplayBindingChange(database, event, kind) {
   const before = kind === 'device' ? binding(event.data.before.val()) : accessBinding(event.data.before.val());
   const after = kind === 'device' ? binding(event.data.after.val()) : accessBinding(event.data.after.val());
   if (JSON.stringify(before) === JSON.stringify(after)) return;
+  await invalidateConflictingEnrollment(database, event, kind, after);
   const id = createHash('sha256').update(event.id).digest('hex');
   const data = event.data.after.val() || event.data.before.val() || {};
   await database.ref(`displayConnectionAudit/${id}`).transaction(previous => previous || {

@@ -109,7 +109,7 @@ const services={
     const value=(await session.get()).val();
     if(value) await session.update({status:'completed',remainingMs:0,briefing:false,revision:(value.revision||0)+1,anchorServerMs:Date.now()});
     // Query global references by owner, not by an untrusted client-provided list.
-    for(const name of ['displayAccess','pairingCodes']) {
+    for(const name of ['displayAccess','pairingCodes','displayVerifiedOwners']) {
       const matches=await realtime.ref(name).orderByChild('ownerId').equalTo(uid).get();
       // Compare inside the transaction: never remove a mapping that another
       // owner acquired between the query and this cleanup.
@@ -140,13 +140,14 @@ const services={
     await realtime.ref(`subscriptionAccess/${uid}`).remove();
   },
   async verifyEmpty(uid) {
-    const [files, user, live, access, codes]=await Promise.all([
+    const [files, user, live, access, codes, verifiedOwners]=await Promise.all([
       bucket.getFiles({prefix:`users/${uid}/`,maxResults:1,autoPaginate:false}),
       db.doc(`users/${uid}`).get(), userRef(uid).get(),
       realtime.ref('displayAccess').orderByChild('ownerId').equalTo(uid).get(),
       realtime.ref('pairingCodes').orderByChild('ownerId').equalTo(uid).get(),
+      realtime.ref('displayVerifiedOwners').orderByChild('ownerId').equalTo(uid).get(),
     ]);
-    if(files[0].length||user.exists||live.exists()||access.exists()||codes.exists()) throw new Error('cleanup-incomplete');
+    if(files[0].length||user.exists||live.exists()||access.exists()||codes.exists()||verifiedOwners.exists()) throw new Error('cleanup-incomplete');
     if (!(await db.collection('supportNotificationOutbox').where('ownerId', '==', uid).limit(1).get()).empty ||
         (await db.doc(`supportRateLimits/${uid}`).get()).exists) throw new Error('cleanup-incomplete');
     const collections=await db.doc(`users/${uid}`).listCollections();
@@ -573,6 +574,7 @@ async function displayConnectionCall(request, action) {
   }
   const {mutateDisplayConnection} = await import('./display-recovery.js');
   let authRecords;
+  let verifiedOwnerId = request.auth.uid;
   if (action === 'verify' && request.auth.token.firebase?.sign_in_provider !== 'anonymous') {
     const owner = await auth.getUser(request.auth.uid);
     authRecords = {[owner.uid]: owner};
@@ -584,13 +586,21 @@ async function displayConnectionCall(request, action) {
     const ownerId = action === 'pair' ? request.auth.uid
       : (await realtime.ref(`displayAccess/${displayUid}/ownerId`).get()).val();
     if (!displayUid || !ownerId) throw new HttpsError('failed-precondition', '등록 정보를 확인해 주세요.');
+    verifiedOwnerId = ownerId;
     const records = await Promise.all([auth.getUser(displayUid), auth.getUser(ownerId)]);
     authRecords = Object.fromEntries(records.map(record => [record.uid, record]));
   }
-  return mutateDisplayConnection(realtime, request.auth, action, request.data, {requestStartedAtMs, authRecords});
+  const options = {requestStartedAtMs, authRecords, ownerId: verifiedOwnerId};
+  if (action === 'verify') {
+    const {verifyDisplayRegistration} = await import('./display-verification.js');
+    return verifyDisplayRegistration(realtime, request.auth, request.data, options);
+  }
+  return mutateDisplayConnection(realtime, request.auth, action, request.data, options);
 }
 const displayConnectionOptions = {region, timeoutSeconds: 30, maxInstances: 3, concurrency: 10, memory: '512MiB'};
-export const verifyDisplayConnection = onCall(displayConnectionOptions, request => displayConnectionCall(request, 'verify'));
+export const verifyDisplayConnection = onCall({...displayConnectionOptions,
+  memory: projectId === 'cloud-board-stationd' ? '1GiB' : displayConnectionOptions.memory},
+  request => displayConnectionCall(request, 'verify'));
 export const requestDisplayRecovery = onCall(displayConnectionOptions, request => displayConnectionCall(request, 'request'));
 export const reportDisplayRecovery = onCall(displayConnectionOptions, request => displayConnectionCall(request, 'report'));
 export const pairDisplayConnection = onCall(displayConnectionOptions, request => displayConnectionCall(request, 'pair'));
