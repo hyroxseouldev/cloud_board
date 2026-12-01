@@ -2883,7 +2883,7 @@
       "tag": "v2.2.2",
       "version": "2.2.2",
       "actor": "hyroxseouldev",
-      "status": "running",
+      "status": "success",
       "startedAt": "2026-12-01T13:41:36.620Z",
       "validation": {
         "status": "not-run",
@@ -2935,13 +2935,17 @@
         {
           "id": "internal-release",
           "status": "success"
+        },
+        {
+          "id": "production-review-submission",
+          "status": "success"
         }
       ],
       "targets": [
         "com.sunmkim.cloudboard/internal",
         "com.sunmkim.cloudboard/production"
       ],
-      "storeReview": "not-submitted",
+      "storeReview": "review-request-accepted-google-prechecks-running",
       "buildNumber": "82",
       "backend": {
         "runId": "41635107038",
@@ -3000,7 +3004,28 @@
         "url": "page: 2d707a5f-f780-4431-821d-066d8df7e449",
         "sha256": "14151f8d0d47c8043f79435b314bb6dfa713acb675cfcc31ada6c080b0ad7b2d"
       },
-      "uploadStatus": "uploaded"
+      "uploadStatus": "uploaded",
+      "completedAt": "2026-12-01T13:48:51.953Z",
+      "storeEvidence": {
+        "submittedAt": "2026-12-01T22:48:11+09:00",
+        "observedAt": "2026-12-01T22:48:49.989690+09:00",
+        "track": "production",
+        "platforms": [
+          "Android phone",
+          "Android TV"
+        ],
+        "versionName": "2.2.2",
+        "versionCode": 82,
+        "releaseId": "8",
+        "trackId": "4697936926455709729",
+        "rolloutPercent": 100,
+        "artifactSha256": "14151f8d0d47c8043f79435b314bb6dfa713acb675cfcc31ada6c080b0ad7b2d",
+        "promotedFromInternalReleaseId": "34",
+        "managedPublishing": true,
+        "status": "review-request-accepted-google-prechecks-running",
+        "url": "page: 2d707a5f-f780-4431-821d-066d8df7e449",
+        "previous81SupersededInReview": true
+      }
     }
   ]
 }
