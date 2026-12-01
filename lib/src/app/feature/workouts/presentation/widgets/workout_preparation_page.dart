@@ -251,6 +251,7 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
     final targets = preparedTargets
         .where((id) => savedSelection == null || savedSelection.contains(id))
         .toSet();
+    final allSelected = targets.containsAll(selectableIds);
     final fingerprint = preparationFingerprint(workout, preparedTargets);
     final approvalExpired =
         preparation.admission != null &&
@@ -268,15 +269,18 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
         ) &&
         !approvalExpired;
     final readiness = evaluateWorkoutReadiness(workout);
+    final submittedCohort = useRef<List<DisplayDevice>?>(null);
     useEffect(() {
-      if (cohort.value == null) return null;
+      final candidates = cohort.value;
+      if (candidates == null) return null;
       var cancelled = false;
       Future.microtask(() {
         if (!cancelled && context.mounted) {
+          submittedCohort.value = candidates;
           unawaited(
             ref
                 .read(displayPreparationControllerProvider.notifier)
-                .prepare(workout, requestedTargets, candidates: cohort.value),
+                .prepare(workout, requestedTargets, candidates: candidates),
           );
         }
       });
@@ -319,6 +323,7 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
     final startError = useState<Object?>(null);
     final canStart =
         readiness.isReady &&
+        identical(cohort.value, submittedCohort.value) &&
         (localOnly ? accessChecked && localAccessAllowed : currentApproval) &&
         preparation.error == null &&
         !preparation.loading &&
@@ -405,15 +410,9 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
               shadcn.ShadButton.ghost(
                 height: 0,
                 onPressed: () {
-                  choose(
-                    targets.length == selectableIds.length
-                        ? <String>{}
-                        : selectableIds,
-                  );
+                  choose(allSelected ? <String>{} : selectableIds);
                 },
-                child: Text(
-                  targets.length == selectableIds.length ? '전체 해제' : '전체 선택',
-                ),
+                child: Text(allSelected ? '전체 해제' : '전체 선택'),
               ),
             ],
           ),

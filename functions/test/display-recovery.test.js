@@ -43,9 +43,12 @@ test('healthy verification preserves class, preferences and display state', () =
 });
 test('TV package reports use server order and binding independently of online state', () => {
   const root = seed();
-  Object.assign(root.users.owner.devices.tv, {appVersion: '2.1.0', appBuild: '80', online: false});
+  Object.assign(root.users.owner.devices.tv, {appVersion: '2.1.0', appBuild: '80', online: false,
+    currentConnectionId: data.connectionId});
   const requested = run(root, owner, 'request', {appVersion: '9.0.0'}).root;
   assert.equal(requested.users.owner.devices.tv.appVersion, '2.1.0');
+  const otherSocket = run(requested, tv, 'report', {connectionId: 'old-socket', status: 'received'}, now + 1).root;
+  assert.equal(otherSocket.users.owner.devices.tv.appVersion, '2.1.0');
   const checked = run(requested, tv, 'verify', {appVersion: '2.2.1', appBuild: '101'}, now + 10).root;
   const late = run(checked, tv, 'report', {status: 'received', appVersion: '2.0.0'}, now + 20).root;
   assert.equal(late.users.owner.devices.tv.appVersion, '2.2.1');

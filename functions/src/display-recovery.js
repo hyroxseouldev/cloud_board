@@ -270,7 +270,8 @@ function applyDisplayRecovery(root, auth, action, raw, now, {requestStartedAtMs,
   // Older TV recovery calls do not identify a socket. Their operation must
   // still belong to this binding and must not span a newer check-in.
   const lastConnection = Math.max(device.onlineSinceMs || 0, device.connectionVerification?.requestStartedAtMs || 0);
-  if (operation.requestedAtMs >= lastConnection && requestStartedAtMs >= (device.lastSeenAtMs || 0)) {
+  if ((!data.connectionId || data.connectionId === device.currentConnectionId) &&
+      operation.requestedAtMs >= lastConnection && requestStartedAtMs >= (device.lastSeenAtMs || 0)) {
     Object.assign(device, tvInstallationPatch(device, data, auth.uid, requestStartedAtMs));
   }
   if (data.status === 'received') next.receivedAtMs = now;

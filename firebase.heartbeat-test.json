@@ -1,1 +1,11 @@
-{"database":{"rules":"database.rules.json"},"emulators":{"auth":{"port":19699},"database":{"port":19600},"ui":{"enabled":false},"singleProjectMode":true}}
+{
+  "database": {"rules": "database.rules.json"},
+  "functions": [{"source": "functions", "codebase": "account-deletion", "runtime": "nodejs22"}],
+  "emulators": {
+    "auth": {"port": 19699},
+    "database": {"port": 19600},
+    "functions": {"host": "127.0.0.1", "port": 19601},
+    "ui": {"enabled": false},
+    "singleProjectMode": true
+  }
+}
