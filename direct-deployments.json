@@ -2767,6 +2767,16 @@
         {
           "id": "allocate-build",
           "status": "success"
+        },
+        {
+          "id": "build",
+          "status": "success",
+          "completedAt": "2026-12-01T12:28:19.039Z"
+        },
+        {
+          "id": "inspect-artifact",
+          "status": "success",
+          "completedAt": "2026-12-01T12:28:19.043Z"
         }
       ],
       "targets": [
@@ -2783,6 +2793,41 @@
           "clientFingerprint": "819876b3b48a8db5954b86d5ef4d1e7906447baf90e5b56d110a3ecc9521e374",
           "planHash": "9ff7eacdc4d4dc717f5cc3140fb18d685c48523573dfc42eef0f3112e8694045"
         }
+      },
+      "mobile": {
+        "platform": "android-tv",
+        "package": "com.sunmkim.cloudboard",
+        "firebaseProject": "cloud-board-stationd",
+        "version": "2.2.1",
+        "build": "81",
+        "minSdk": 24,
+        "targetSdk": 36,
+        "dartArchitectures": [
+          "arm64-v8a",
+          "armeabi-v7a",
+          "x86_64"
+        ],
+        "uploadCertificateSha256": "25:DB:96:FB:58:18:5A:A1:52:87:4B:18:76:02:FE:0C:D6:4C:D5:F7:BA:DB:36:E0:BB:6C:A3:03:42:95:EE:71",
+        "artifactSha256": "2a9f642a565391fa01f80ba246ecf97a4271acfdff0249f9507590fbf6c550e1",
+        "artifact": "app-production-release.aab",
+        "environment": "production",
+        "environmentBindingVerified": true,
+        "productionBindingVerified": true,
+        "schemaVersion": 5,
+        "kind": "mobile-source",
+        "sourceSha": "c01f3393040d1a27e64f871ae1d736f9ee8b181d",
+        "workflowSha": "c01f3393040d1a27e64f871ae1d736f9ee8b181d",
+        "controlSha": "c01f3393040d1a27e64f871ae1d736f9ee8b181d",
+        "sourceRef": "v2.2.1",
+        "deploymentTag": "v2.2.1",
+        "releaseTag": "v2.2.1",
+        "releaseMode": "release",
+        "runId": "1796127137341001",
+        "runAttempt": "1",
+        "origin": "direct-cli",
+        "validationMode": "skipped",
+        "skipReason": "Local direct release. The aggregate emulator coverage gate has a pre-existing unregistered-suite failure; targeted checks and production compatibility passed.",
+        "validationActor": "hyroxseouldev"
       }
     }
   ]
