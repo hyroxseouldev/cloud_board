@@ -34,6 +34,7 @@ import 'package:cloud_board/src/app/feature/auth/presentation/controllers/auth_c
 import 'package:cloud_board/src/app/feature/device/presentation/controllers/device_pairing_controller.dart';
 import 'package:cloud_board/src/app/feature/playback/presentation/controllers/playback_session_controller.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_summary.dart';
+import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_catalog_page.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/workout_metrics.dart';
 import 'package:cloud_board/src/app/feature/workouts/presentation/controllers/player_controller.dart';
@@ -56,7 +57,6 @@ class WorkoutListBody extends HookConsumerWidget {
   const WorkoutListBody({super.key, this.searchController, this.searchFocus});
   final TextEditingController? searchController;
   final FocusNode? searchFocus;
-  static const _pageSize = 12;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -74,7 +74,9 @@ class WorkoutListBody extends HookConsumerWidget {
     final mode = ref.watch(workoutListModeControllerProvider);
     final showModeSelector = ref.watch(workoutListModeSelectorEnabledProvider);
     final paged = mode == WorkoutListMode.paged;
-    final workouts = ref.watch(workoutControllerProvider);
+    final workouts = ref.watch(workoutControllerProvider).unwrapPrevious();
+    final owner = ref.watch(authStateProvider).value?.id;
+    final navigation = useRef(0);
     final catalog = ref.watch(workoutCatalogStatusProvider);
     final initialLoading =
         !workouts.hasValue && (workouts.isLoading || refreshing.value);
@@ -86,8 +88,14 @@ class WorkoutListBody extends HookConsumerWidget {
         ? const AlwaysStoppedAnimation<double>(1)
         : loading.reveal;
     final items = workouts.value ?? const <WorkoutSummary>[];
-    final knownFolders =
-        ref.watch(libraryFoldersProvider).value ?? const <String>[];
+    final folderMenu = useMemoized(shadcn.ShadPopoverController.new);
+    useEffect(() => folderMenu.dispose, [folderMenu]);
+    useListenable(folderMenu);
+    // Looking up all historical folder names is only needed by the filter.
+    final knownFolders = folderMenu.isOpen || selectedFolder.value != null
+        ? ref.watch(libraryFoldersProvider).unwrapPrevious().value ??
+              const <String>[]
+        : const <String>[];
     final folders = useMemoized(
       () => {
         ...knownFolders,
@@ -111,17 +119,21 @@ class WorkoutListBody extends HookConsumerWidget {
       [items, query, folder],
     );
     useEffect(() {
-      if (query.isEmpty && folder == null && !paged) return null;
+      if (query.isEmpty && folder == null) return null;
+      var active = true;
       final debounce = Timer(const Duration(milliseconds: 250), () {
         unawaited(
           ref
               .read(workoutControllerProvider.notifier)
-              .loadComplete()
+              .loadComplete(isCurrent: () => active)
               .catchError((Object _) => const <WorkoutSummary>[]),
         );
       });
-      return debounce.cancel;
-    }, [query, folder, paged]);
+      return () {
+        active = false;
+        debounce.cancel();
+      };
+    }, [query, folder, owner]);
     useEffect(() {
       void requestNext() {
         if (!scroll.hasClients ||
@@ -148,10 +160,16 @@ class WorkoutListBody extends HookConsumerWidget {
       });
       return () => scroll.removeListener(requestNext);
     }, [scroll, catalog, paged, items.length]);
-    final pageCount = math.max(1, (filtered.length / _pageSize).ceil());
+    final pageCount = math.max(
+      1,
+      (filtered.length / workoutCatalogPageSize).ceil(),
+    );
     final currentPage = page.value.clamp(0, pageCount - 1);
     final visibleItems = paged
-        ? filtered.skip(currentPage * _pageSize).take(_pageSize).toList()
+        ? filtered
+              .skip(currentPage * workoutCatalogPageSize)
+              .take(workoutCatalogPageSize)
+              .toList()
         : filtered;
     // If refresh/deletion removes the last page, stay on the surviving page
     // even if more items are added later.
@@ -182,10 +200,49 @@ class WorkoutListBody extends HookConsumerWidget {
     }
 
     void changePage(int value) {
+      navigation.value++;
       page.value = value;
       resetScroll();
     }
 
+    final hasLocalNext = currentPage + 1 < pageCount;
+    final needsPage =
+        catalog.hasMore && !catalog.loading && catalog.error == null;
+    Future<void> nextPage() async {
+      if (hasLocalNext) {
+        changePage(currentPage + 1);
+        return;
+      }
+      final request = ++navigation.value;
+      try {
+        final controller = ref.read(workoutControllerProvider.notifier);
+        // Local deletions may have shortened the loaded window.
+        var count = filtered.length;
+        while (count <= (currentPage + 1) * workoutCatalogPageSize) {
+          await controller.loadMore();
+          if (!context.mounted || request != navigation.value) return;
+          count = ref.read(workoutControllerProvider).value?.length ?? 0;
+          final status = ref.read(workoutCatalogStatusProvider);
+          if (!status.hasMore || status.error != null) break;
+        }
+        if (count > (currentPage + 1) * workoutCatalogPageSize) {
+          changePage(currentPage + 1);
+        }
+      } catch (_) {
+        // Retain the current page and offer a retry through the catalog status.
+      }
+    }
+
+    ref.listen(authStateProvider.select((state) => state.value?.id), (
+      previous,
+      next,
+    ) {
+      if (previous == null || previous == next) return;
+      selectedFolder.value = null;
+      search?.clear();
+      folderMenu.hide();
+      changePage(0);
+    });
     ref.listen(workoutListModeControllerProvider, (_, _) {
       changePage(0);
     });
@@ -194,7 +251,11 @@ class WorkoutListBody extends HookConsumerWidget {
       if (refreshing.value || isBusy) return;
       refreshing.value = true;
       try {
-        await ref.read(workoutControllerProvider.notifier).refresh();
+        final controller = ref.read(workoutControllerProvider.notifier);
+        final filtering = query.isNotEmpty || folder != null;
+        await controller.refresh(firstPageOnly: paged && !filtering);
+        if (filtering && context.mounted) await controller.loadComplete();
+        if (paged && context.mounted && page.value != 0) changePage(0);
       } catch (_) {
         if (context.mounted && workouts.hasValue) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -398,7 +459,13 @@ class WorkoutListBody extends HookConsumerWidget {
                                 children: [
                                   if (!searching &&
                                       constraints.maxHeight > 440) ...[
-                                    HomeWelcome(displayName: user?.displayName),
+                                    if (constraints.maxHeight >= 620 ||
+                                        MediaQuery.textScalerOf(context)
+                                                .scale(16) <=
+                                            24)
+                                      HomeWelcome(
+                                        displayName: user?.displayName,
+                                      ),
                                     _DisplayStatus(
                                       onPressed: isBusy
                                           ? null
@@ -420,6 +487,7 @@ class WorkoutListBody extends HookConsumerWidget {
                                         child: Align(
                                           alignment: Alignment.centerLeft,
                                           child: _FolderMenu(
+                                            controller: folderMenu,
                                             enabled: workouts.hasValue,
                                             folders: folders,
                                             selected: folder,
@@ -464,11 +532,15 @@ class WorkoutListBody extends HookConsumerWidget {
                                           ),
                                         ),
                                         Semantics(
-                                          label:
-                                              '전체 $pageCount페이지 중 ${currentPage + 1}페이지',
+                                          label: catalog.hasMore
+                                              ? '${currentPage + 1}페이지'
+                                              : '전체 $pageCount페이지 중 ${currentPage + 1}페이지',
                                           liveRegion: true,
+                                          excludeSemantics: true,
                                           child: Text(
-                                            '${currentPage + 1} / $pageCount',
+                                            catalog.hasMore
+                                                ? '${currentPage + 1}페이지'
+                                                : '${currentPage + 1} / $pageCount',
                                             key: const ValueKey(
                                               'workout-page-indicator',
                                             ),
@@ -479,9 +551,13 @@ class WorkoutListBody extends HookConsumerWidget {
                                         ),
                                         IconButton(
                                           tooltip: '다음 페이지',
-                                          onPressed: currentPage + 1 < pageCount
-                                              ? () =>
-                                                    changePage(currentPage + 1)
+                                          onPressed:
+                                              !refreshing.value &&
+                                                  (hasLocalNext ||
+                                                      needsPage &&
+                                                          query.isEmpty &&
+                                                          folder == null)
+                                              ? nextPage
                                               : null,
                                           icon: const Icon(
                                             Icons.chevron_right_rounded,
@@ -557,7 +633,7 @@ class WorkoutListBody extends HookConsumerWidget {
                           if (workouts.hasValue &&
                               !refreshing.value &&
                               (catalog.loading ||
-                                  catalog.hasMore ||
+                                  !paged && catalog.hasMore ||
                                   catalog.error != null))
                             SliverToBoxAdapter(
                               child: Padding(
@@ -591,8 +667,7 @@ class WorkoutListBody extends HookConsumerWidget {
                                                 await controller.loadMore();
                                               }
                                               if (query.isNotEmpty ||
-                                                  folder != null ||
-                                                  paged) {
+                                                  folder != null) {
                                                 await controller.loadComplete();
                                               }
                                             } catch (_) {}
@@ -626,11 +701,13 @@ class WorkoutListBody extends HookConsumerWidget {
 
 class _FolderMenu extends StatelessWidget {
   const _FolderMenu({
+    required this.controller,
     required this.folders,
     required this.selected,
     required this.onChanged,
     this.enabled = true,
   });
+  final shadcn.ShadPopoverController controller;
   final List<String> folders;
   final String? selected;
   final bool enabled;
@@ -642,6 +719,7 @@ class _FolderMenu extends StatelessWidget {
     child: shadcn.ShadSelect<String>(
       // Reconcile reset/deleted folders with the controlled home filter.
       key: ValueKey(selected),
+      popoverController: controller,
       enabled: enabled,
       initialValue: selected ?? '',
       minWidth: math.min(
@@ -799,7 +877,11 @@ class _WorkoutRow extends ConsumerWidget {
           key: ValueKey('workout-thumbnail-${workout.id}'),
           ownerId: ownerId,
           workout: workout,
-          width: 96,
+          width: stacked
+              ? 120
+              : constraints.maxWidth >= 430
+              ? 144
+              : 108,
         );
         final details = InkWell(
           borderRadius: BorderRadius.circular(12),

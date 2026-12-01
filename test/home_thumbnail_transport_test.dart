@@ -266,6 +266,71 @@ void main() {
     },
   );
 
+  testWidgets(
+    'production historical image uses the owner Storage API and caches only the reduced preview',
+    (tester) async {
+      await tester.runAsync(() async {
+        const projectId = 'cloud-board-stationd';
+        final requests = <http.Request>[];
+        final source = legacySource(bucketProject: projectId);
+        final bytes = renditionBytes(width: 1600);
+        final loader = HomeThumbnailLoader(
+          'owner',
+          usageFactory: () => fixtureUsage(projectId: projectId),
+          clientFactory: () => MockClient((request) async {
+            requests.add(request);
+            return http.Response.bytes(
+              bytes,
+              200,
+              headers: {'content-type': 'image/jpeg'},
+            );
+          }),
+        );
+        final cache = HomeThumbnailCache(loader.load);
+        try {
+          final preview = await cache
+              .watch(source, revision, workoutId: 'copy')
+              .future;
+          expect(preview, isNotNull);
+          expect(preview!.length, lessThanOrEqualTo(homeThumbnailMaxBytes));
+          final decoded = img.decodePng(preview)!;
+          expect(decoded.width, lessThanOrEqualTo(192));
+          expect(decoded.height, lessThan(decoded.width));
+          expect(
+            await cache.watch(source, revision, workoutId: 'copy').future,
+            same(preview),
+          );
+          expect(requests.single.url.queryParameters, {'alt': 'media'});
+          expect(requests.single.url.host, 'firebasestorage.googleapis.com');
+          expect(
+            requests.single.headers['authorization'],
+            'Firebase local-fixture-id-token',
+          );
+          expect(
+            await loader.load(
+              legacySource(bucketProject: project),
+              workoutId: 'copy',
+              updatedAt: revision,
+            ),
+            isNull,
+          );
+          expect(
+            await loader.load(
+              legacySource(bucketProject: projectId, owner: 'other'),
+              workoutId: 'copy',
+              updatedAt: revision,
+            ),
+            isNull,
+          );
+          expect(requests.length, 1);
+        } finally {
+          cache.dispose();
+          loader.dispose();
+        }
+      });
+    },
+  );
+
   test('account changes before token completion send no request', () async {
     String? actor = 'owner';
     final token = Completer<String>();

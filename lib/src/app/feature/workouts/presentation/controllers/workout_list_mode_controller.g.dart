@@ -85,7 +85,7 @@ final class WorkoutListModeControllerProvider
 }
 
 String _$workoutListModeControllerHash() =>
-    r'4dd57e983aff2f1674ef331134e0950844c4fa02';
+    r'd2e6492974d4a2644805d916ff3576cf4ed65da1';
 
 abstract class _$WorkoutListModeController extends $Notifier<WorkoutListMode> {
   WorkoutListMode build();

@@ -15,7 +15,12 @@ class WorkoutSummaryModel {
     this.durationKind = 'fixed',
     required this.updatedAt,
   });
-  final String id, name, folder, imageSource;
+  final String id, name, folder;
+  @JsonKey(readValue: _imageSource)
+  final String imageSource;
+
+  static Object _imageSource(Map map, String key) =>
+      map[key] ?? map['imageUrl'] ?? '';
   final int moduleCount, durationSeconds;
   final String durationKind;
   @FirestoreTimestampConverter()

@@ -11,7 +11,7 @@ enum WorkoutListMode { continuous, paged }
 
 // Keep both browsing modes available without exposing the preference yet.
 // Enable the menu with --dart-define=SHOW_WORKOUT_LIST_MODE_SELECTOR=true.
-// Preview pagination directly with --dart-define=WORKOUT_LIST_PAGED=true.
+// The explicit false override retains the continuous browsing option.
 @riverpod
 bool workoutListModeSelectorEnabled(Ref ref) =>
     const bool.fromEnvironment('SHOW_WORKOUT_LIST_MODE_SELECTOR');
@@ -19,7 +19,8 @@ bool workoutListModeSelectorEnabled(Ref ref) =>
 @Riverpod(keepAlive: true)
 class WorkoutListModeController extends _$WorkoutListModeController {
   @override
-  WorkoutListMode build() => const bool.fromEnvironment('WORKOUT_LIST_PAGED')
+  WorkoutListMode build() =>
+      const bool.fromEnvironment('WORKOUT_LIST_PAGED', defaultValue: true)
       ? WorkoutListMode.paged
       : WorkoutListMode.continuous;
 

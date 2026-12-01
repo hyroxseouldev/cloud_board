@@ -1,16 +1,23 @@
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_summary.dart';
 
+const workoutCatalogPageSize = 12;
+
 /// Accumulated catalog rows. Cache is provisional; only a complete server page
 /// can establish deletions or claim the entire catalog has been loaded.
 class WorkoutCatalogPage {
   const WorkoutCatalogPage(
     this.items, {
     this.cached = false,
+    this.offlineError,
     this.complete = false,
     this.ordered = false,
   });
   final List<WorkoutSummary> items;
   final bool cached;
+
+  /// A server outage interrupted this fetch. Subsequent disk pages require the
+  /// same explicit demand as server pages and cannot confirm a refresh.
+  final Object? offlineError;
   final bool complete;
 
   /// Newest first, with a stable ID tie breaker.
@@ -21,10 +28,10 @@ abstract interface class PagedWorkoutCatalog {
   Stream<WorkoutCatalogPage> watchCatalog({bool requireServer = false});
 }
 
-/// Shared ordering prevents a second full-list sort in presentation.
+/// Firestore's descending updatedAt index also orders document IDs descending.
 int compareWorkoutSummaries(WorkoutSummary a, WorkoutSummary b) {
   final date = b.updatedAt.compareTo(a.updatedAt);
-  return date != 0 ? date : a.id.compareTo(b.id);
+  return date != 0 ? date : b.id.compareTo(a.id);
 }
 
 /// Merge only changed rows into an already ordered snapshot. The unchanged

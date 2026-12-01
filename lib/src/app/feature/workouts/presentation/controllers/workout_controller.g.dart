@@ -243,7 +243,7 @@ final class WorkoutControllerProvider
   WorkoutController create() => WorkoutController();
 }
 
-String _$workoutControllerHash() => r'90c792f606516c7888d4a9dfeb2a994ce2f2b7eb';
+String _$workoutControllerHash() => r'9cb0bbf8f1f0d0f7a9eb9705e037fcec4f4a0d41';
 
 abstract class _$WorkoutController
     extends $StreamNotifier<List<WorkoutSummary>> {
@@ -302,7 +302,7 @@ final class WorkoutActionControllerProvider
 }
 
 String _$workoutActionControllerHash() =>
-    r'3ecaefc0b5ccb888a2b5290249aad38f0c55f45b';
+    r'08ed79e711eceac0e9be7e85c952cb508a614b9f';
 
 abstract class _$WorkoutActionController
     extends $Notifier<AsyncValue<String?>> {

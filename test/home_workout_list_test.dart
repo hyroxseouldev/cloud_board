@@ -284,6 +284,65 @@ void main() {
     );
   }
 
+  testWidgets(
+    '77 classes are paged on demand, including timestamp ties, back and refresh',
+    (tester) async {
+      final fixture =
+          _catalog(77)
+              .map((workout) => workout.copyWith(updatedAt: DateTime(2026)))
+              .toList()
+            ..sort((a, b) => b.id.compareTo(a.id));
+      final repo = _PagedCatalogRepository(
+        fixture,
+        pageSize: workoutCatalogPageSize,
+      );
+      await _mount(tester, repo);
+      final seen = <String>[];
+      for (var page = 0; page < 7; page++) {
+        if (page > 0) {
+          await tester.tap(find.byTooltip('다음 페이지'));
+          await tester.pumpAndSettle();
+        }
+        final rows = tester
+            .widget<AppAnimatedSliverList<WorkoutSummary>>(
+              find.byKey(const ValueKey('workout-list')),
+            )
+            .items;
+        expect(rows.length, page == 6 ? 5 : workoutCatalogPageSize);
+        seen.addAll(rows.map((row) => row.id));
+        expect(repo.loads, page + 1);
+      }
+      expect(seen, fixture.map((workout) => workout.id));
+      expect(find.text('7 / 7'), findsOneWidget);
+      expect(
+        tester
+            .widget<IconButton>(
+              find.widgetWithIcon(IconButton, Icons.chevron_right_rounded),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.byTooltip('이전 페이지'));
+      await tester.pumpAndSettle();
+      expect(find.text('6 / 7'), findsOneWidget);
+      expect(repo.loads, 7);
+      await tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh();
+      await tester.pumpAndSettle();
+      expect(find.text('1페이지'), findsOneWidget);
+      expect(repo.loads, 8);
+      await _openSearch(tester);
+      await tester.enterText(find.byType(shadcn.ShadInput), fixture.last.name);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(_title(fixture.last.name), findsOneWidget);
+      expect(repo.loads, 14);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final count in [10, 100, 500]) {
     testWidgets('folder menu uses metadata without draining $count workouts', (
       tester,
@@ -329,7 +388,7 @@ void main() {
     'scroll loads the next page and search finds the last unrequested page',
     (tester) async {
       final repo = _PagedCatalogRepository(_catalog(60));
-      final container = await _mount(tester, repo);
+      final container = await _mount(tester, repo, continuous: true);
       expect(repo.loads, 1);
       expect(container.read(workoutControllerProvider).requireValue.length, 24);
       final scroll = tester
@@ -360,11 +419,11 @@ void main() {
       expect(find.byTooltip('목록 표시 방식'), findsNothing);
       expect(
         find.byKey(const ValueKey('workout-page-indicator')),
-        findsNothing,
+        findsOneWidget,
       );
       expect(
         container.read(workoutListModeControllerProvider),
-        WorkoutListMode.continuous,
+        WorkoutListMode.paged,
       );
       await tester.pumpWidget(const SizedBox.shrink());
 
@@ -372,6 +431,7 @@ void main() {
         tester,
         _CatalogRepository(_catalog(25)),
         showModeSelector: true,
+        continuous: true,
       );
       await tester.tap(find.byTooltip('목록 표시 방식'));
       await tester.pumpAndSettle();
@@ -493,7 +553,7 @@ void main() {
             .onRefresh();
         await tester.pumpAndSettle();
         await refresh;
-        expect(find.text('2 / 2'), findsOneWidget);
+        expect(find.text('1 / 2'), findsOneWidget);
         expect(repository.loads, 2);
         expect(
           find.descendant(
@@ -568,7 +628,7 @@ void main() {
   testWidgets('closing search restores folder and continuous scroll position', (
     tester,
   ) async {
-    await _mount(tester, _CatalogRepository(_catalog(25)));
+    await _mount(tester, _CatalogRepository(_catalog(25)), continuous: true);
     await _folder(tester, 'Stationd');
     await tester.scrollUntilVisible(
       _title('수업 13'),
@@ -735,6 +795,7 @@ void main() {
           tester,
           repository,
           size: size,
+          continuous: true,
           layout: size.width < 600
               ? HomeWorkoutLayout.list
               : HomeWorkoutLayout.grid,
@@ -792,7 +853,7 @@ void main() {
     'refresh waits for the server, preserves browsing, and coalesces requests',
     (tester) async {
       final repository = _CatalogRepository(_catalog(13));
-      final container = await _mount(tester, repository);
+      final container = await _mount(tester, repository, continuous: true);
       await _folder(tester, 'Stationd');
       await _openSearch(tester);
       await tester.enterText(find.byType(shadcn.ShadInput), '수업');
@@ -952,6 +1013,7 @@ Future<ProviderContainer> _mount(
   _Commands? commands,
   bool testCreateRoute = false,
   bool? showModeSelector,
+  bool continuous = false,
   double textScale = 1,
   List<String> folders = const [],
   HomeThumbnailCache? thumbnails,
@@ -1051,6 +1113,12 @@ Future<ProviderContainer> _mount(
   final container = ProviderScope.containerOf(
     tester.element(find.byType(WorkoutListScreen)),
   );
+  if (continuous) {
+    container
+        .read(workoutListModeControllerProvider.notifier)
+        .select(WorkoutListMode.continuous);
+    await tester.pumpAndSettle();
+  }
   if (planDenied) {
     final access = container.listen(planAccessProvider, (_, _) {});
     final usage = container.listen(planUsageProvider, (_, _) {});
@@ -1112,13 +1180,14 @@ class _Commands extends PlaybackActionController {
 
 class _PagedCatalogRepository extends _CatalogRepository
     implements PagedWorkoutCatalog {
-  _PagedCatalogRepository(super.cached);
+  _PagedCatalogRepository(super.cached, {this.pageSize = 24});
+  final int pageSize;
   @override
   Stream<WorkoutCatalogPage> watchCatalog({bool requireServer = false}) async* {
     var offset = 0;
     while (offset < cached.length) {
       loads++;
-      offset = (offset + 24).clamp(0, cached.length);
+      offset = (offset + pageSize).clamp(0, cached.length);
       yield WorkoutCatalogPage(
         cached.take(offset).map(summarizeWorkout).toList(),
         complete: offset == cached.length,

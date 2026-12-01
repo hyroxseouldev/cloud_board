@@ -187,7 +187,9 @@ class WorkoutController extends _$WorkoutController {
   }
 
   // A scheduled start must not mistake the first page for the complete catalog.
-  Future<List<WorkoutSummary>> loadComplete() async {
+  Future<List<WorkoutSummary>> loadComplete({
+    bool Function()? isCurrent,
+  }) async {
     final generation = _generation;
     try {
       await future;
@@ -196,7 +198,10 @@ class WorkoutController extends _$WorkoutController {
       if (!ref.mounted || generation != _generation) return const [];
       await refresh();
     }
-    while (ref.mounted && generation == _generation && _hasMore) {
+    while (ref.mounted &&
+        generation == _generation &&
+        _hasMore &&
+        isCurrent?.call() != false) {
       if (_pageFailed) {
         await refresh();
       } else {
@@ -236,6 +241,15 @@ class WorkoutController extends _$WorkoutController {
         if (!ref.mounted || generation != _generation) return;
         final page = pages.current;
         emit(page.items, page.ordered);
+        if (page.offlineError case final error?) {
+          // A partial offline window can advance from disk. At its end keep
+          // the rows usable and surface the server failure and retry action.
+          if (page.complete) {
+            _pageFailed = true;
+            _status(error: error);
+          }
+          return;
+        }
         if (page.cached) continue;
         _hasMore = !page.complete;
         if (!_hasMore) unawaited(pages.cancel());
@@ -254,14 +268,15 @@ class WorkoutController extends _$WorkoutController {
 
   /// Keep the usable list mounted until a complete server refresh succeeds.
   /// Merge edits made during the request and discard responses for old accounts.
-  Future<void> refresh() {
+  Future<void> refresh({bool firstPageOnly = false}) {
     final generation = _generation;
-    return _refreshing ??= _refresh(generation).whenComplete(() {
-      if (generation == _generation) _refreshing = null;
-    });
+    return _refreshing ??= _refresh(generation, firstPageOnly: firstPageOnly)
+        .whenComplete(() {
+          if (generation == _generation) _refreshing = null;
+        });
   }
 
-  Future<void> _refresh(int generation) async {
+  Future<void> _refresh(int generation, {required bool firstPageOnly}) async {
     try {
       await future;
       await _loading;
@@ -293,11 +308,16 @@ class WorkoutController extends _$WorkoutController {
               return;
             }
             final page = pages.current;
+            if (page.offlineError case final error?) throw error;
             if (page.cached) continue;
             loaded = page.items;
             ordered = page.ordered;
             hasMore = !page.complete;
-            if (!hasMore || (!completeCatalog && loaded.length >= count)) break;
+            if (firstPageOnly ||
+                !hasMore ||
+                (!completeCatalog && loaded.length >= count)) {
+              break;
+            }
           }
         } catch (_) {
           // StreamIterator already cancels on error. Publish the failure

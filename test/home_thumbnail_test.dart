@@ -168,6 +168,31 @@ void main() {
     },
   );
 
+  test(
+    'visible cells beyond the busy queue receive thumbnails once a slot frees',
+    () async {
+      final started = <String>[];
+      final gate = Completer<void>();
+      final cache = HomeThumbnailCache((source, {workoutId, updatedAt}) async {
+        started.add(source);
+        await gate.future;
+        return tinyImage();
+      });
+      addTearDown(cache.dispose);
+      final cells = [
+        for (var i = 0; i < 12; i++) cache.watch('row-$i', DateTime(2026)),
+      ];
+      cells.last.release();
+      await Future<void>.delayed(Duration.zero);
+      expect(started, ['row-0']);
+      gate.complete();
+      final results = await Future.wait(cells.map((cell) => cell.future));
+      expect(results.take(11), everyElement(isNotNull));
+      expect(results.last, isNull);
+      expect(started, hasLength(11));
+    },
+  );
+
   testWidgets(
     'covered route releases queued thumbnail work and resume can request it',
     (tester) async {
