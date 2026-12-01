@@ -774,6 +774,42 @@
           "artifactSha256": "14151f8d0d47c8043f79435b314bb6dfa713acb675cfcc31ada6c080b0ad7b2d"
         }
       ]
+    },
+    {
+      "client": "2.2.3-release-f124468ab8d1",
+      "sourceCommit": "f124468ab8d1af10334eb5eb2b61906081b97639",
+      "platforms": [
+        "android",
+        "tv"
+      ],
+      "schemas": [
+        "legacy",
+        "contentOnly"
+      ],
+      "file": "functions/test/fixtures/workout-save/2.2.3-release-f124468ab8d1.json",
+      "sha256": "c1d5ff5e6318de95591accd2986c5ff0d31ad00cccc891a8c95d83ef680ba498",
+      "appContract": {
+        "file": "functions/test/fixtures/app-contracts/2.2.3-release-f124468ab8d1.json",
+        "sha256": "0d0e86a50557e6ff530b602d56e785d182c000bd063588e1d7c6fce54644a2ea"
+      },
+      "releases": [
+        {
+          "platform": "android",
+          "version": "2.2.3",
+          "build": "83",
+          "channel": "production",
+          "directDeploymentId": "1796136672327001",
+          "artifactSha256": "c651baa20f58c2cdc8f66aecab4ca7f31ee0e3fd5896800ef3ff7af546ad274b"
+        },
+        {
+          "platform": "tv",
+          "version": "2.2.3",
+          "build": "83",
+          "channel": "production",
+          "directDeploymentId": "1796136672327001",
+          "artifactSha256": "c651baa20f58c2cdc8f66aecab4ca7f31ee0e3fd5896800ef3ff7af546ad274b"
+        }
+      ]
     }
   ]
 }
