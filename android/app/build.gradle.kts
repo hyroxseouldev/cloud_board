@@ -20,9 +20,6 @@ val hasAndroidReleaseSigning = listOf(
 
 android {
     namespace = "com.sunmkim.cloudboard"
-    if (providers.gradleProperty("cloudboardHandsetOnly").orNull == "true") {
-        sourceSets.maybeCreate("productionRelease").manifest.srcFile("src/handset/AndroidManifest.xml")
-    }
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 

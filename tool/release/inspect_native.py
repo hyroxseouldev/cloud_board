@@ -149,7 +149,7 @@ def verify_android_signature(path):
     return actual
 
 
-def inspect_android(path, version, build, bundletool, environment="production", handset_only=False):
+def inspect_android(path, version, build, bundletool, environment="production"):
     require(bundletool and Path(bundletool).is_file(), "Pinned bundletool is required")
     require(hashlib.sha256(Path(bundletool).read_bytes()).hexdigest() == BUNDLETOOL_SHA256, "bundletool checksum mismatch")
     def dump(*args):
@@ -158,13 +158,6 @@ def inspect_android(path, version, build, bundletool, environment="production", 
     signing_certificate = verify_android_signature(path)
     manifest = ET.fromstring(dump("manifest", "--module=base"))
     check_android_manifest(manifest, version, build, environment)
-    if handset_only:
-        features = {node.get(ANDROID_NS + "name"): node.get(ANDROID_NS + "required")
-                    for node in manifest.findall("uses-feature")}
-        require(features.get("android.hardware.touchscreen") == "true", "Handset bundle must require a touchscreen")
-        categories = {node.get(ANDROID_NS + "name") for node in manifest.iter("category")}
-        require("android.intent.category.LAUNCHER" in categories, "Missing phone launcher")
-        require("android.intent.category.LEANBACK_LAUNCHER" not in categories, "Handset bundle includes a TV launcher")
     for name, expected in firebase_resources(environment).items():
         check_resource_dump(dump("resources", f"--resource=string/{name}", "--values"), name, expected)
     with zipfile.ZipFile(path) as archive:
@@ -173,7 +166,7 @@ def inspect_android(path, version, build, bundletool, environment="production", 
         require(abis == {"armeabi-v7a", "arm64-v8a", "x86_64"}, "Expected all three release Android ABIs")
         for library in libraries:
             verify_binding(archive.read(library), library, environment)
-    return {"platform": "android" if handset_only else "android-tv", "package": binding(environment)["package"], "firebaseProject": binding(environment)["project"], "version": version,
+    return {"platform": "android-tv", "package": binding(environment)["package"], "firebaseProject": binding(environment)["project"], "version": version,
             "build": str(build), "minSdk": 24, "targetSdk": 36,
             "dartArchitectures": sorted(abis), "uploadCertificateSha256": signing_certificate}
 
@@ -186,14 +179,13 @@ def main():
     parser.add_argument("--build", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--bundletool")
-    parser.add_argument("--handset-only", action="store_true")
     parser.add_argument("--environment", choices=["production", "development"], required=True)
     args = parser.parse_args()
     require(re.fullmatch(r"\d+\.\d+\.\d+", args.version), "Invalid marketing version")
     require(re.fullmatch(r"[1-9]\d*", args.build), "Invalid native build number")
     path = Path(args.artifact)
     report = (inspect_ios(path, args.version, args.build, args.environment) if args.platform == "ios"
-              else inspect_android(path, args.version, args.build, args.bundletool, args.environment, args.handset_only))
+              else inspect_android(path, args.version, args.build, args.bundletool, args.environment))
     report["artifactSha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
     report["artifact"] = path.name
     report["environment"] = args.environment
