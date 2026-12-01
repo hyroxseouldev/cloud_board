@@ -4,6 +4,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:cloud_board/src/app/core/services/display_server_clock.dart';
+import 'package:cloud_board/src/app/core/services/realtime_server_reader.dart';
 import 'package:cloud_board/src/app/feature/device/data/datasources/device_pairing_realtime_data_source.dart';
 import 'package:cloud_board/src/app/feature/device/data/datasources/display_recovery_data_source.dart';
 import 'package:cloud_board/src/app/feature/device/data/datasources/display_preparation_data_source.dart';
@@ -116,7 +118,21 @@ void main() {
         ownerId: {'plan': 'premium', 'validUntilMs': now + 600000},
       },
     });
-    final source = DisplayPreparationDataSource(database, ownerId);
+    // Read the same scoped ServerValue.timestamp through the paired display's
+    // actual credentials. Pass the emulator URL to the production REST reader.
+    final clock = DisplayServerClock(
+      wallMs: () => DateTime.now().millisecondsSinceEpoch - 5000,
+    );
+    addTearDown(clock.dispose);
+    const databaseUrl = 'http://127.0.0.1:19600?ns=$project-default-rtdb';
+    final reader = RealtimeServerReader(auth, databaseUrl);
+    clock.attach((owner: ownerId, device: 'tv', connection: 'current'));
+    final source = DisplayPreparationDataSource(
+      database,
+      ownerId,
+      clock: clock,
+      serverRead: reader.read,
+    );
     final device = database.ref(path);
     // No SDK read first: error clearing must work with an empty local cache.
     await source.reportHealth(
@@ -128,6 +144,7 @@ void main() {
       ((await device.get()).value as Map).containsKey('preparationHealth'),
       isFalse,
     );
+    final measured = clock.watch(Stream.value(0)).firstWhere((value) => value != 0);
     await source.heartbeat(
       'tv',
       connectionId: 'current',
@@ -137,6 +154,7 @@ void main() {
       ((await device.get()).value as Map)['heartbeatPolicy'],
       containsPair('heartbeatIntervalSeconds', 60),
     );
+    expect(await measured.timeout(const Duration(seconds: 5)), closeTo(5000, 800));
     const version = String.fromEnvironment('APP_BUILD_NAME');
     const build = String.fromEnvironment('APP_BUILD_NUMBER');
     if (version.isNotEmpty && build.isNotEmpty) {

@@ -1,3 +1,4 @@
+import 'package:cloud_board/src/app/core/services/display_server_clock.dart';
 import 'package:cloud_board/src/app/feature/playback/presentation/controllers/playback_progress.dart';
 import 'package:cloud_board/src/app/feature/operations/presentation/controllers/operation_event_recorder.dart';
 import 'package:cloud_board/src/app/core/services/event_id.dart';
@@ -34,8 +35,9 @@ Stream<PlaybackSession?> activePlaybackSession(Ref ref) => ref
     });
 
 @Riverpod(keepAlive: true)
-Stream<int> serverTimeOffset(Ref ref) =>
-    ref.watch(playbackRepositoryProvider).watchServerTimeOffset();
+Stream<int> serverTimeOffset(Ref ref) => ref
+    .watch(displayServerClockProvider)
+    .watch(ref.watch(playbackRepositoryProvider).watchServerTimeOffset());
 
 @Riverpod(keepAlive: true)
 Stream<bool> playbackConnection(Ref ref) =>
