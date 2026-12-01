@@ -2745,7 +2745,7 @@
       "tag": "v2.2.1",
       "version": "2.2.1",
       "actor": "hyroxseouldev",
-      "status": "running",
+      "status": "success",
       "startedAt": "2026-12-01T12:21:30.979Z",
       "validation": {
         "status": "not-run",
@@ -2777,12 +2777,32 @@
           "id": "inspect-artifact",
           "status": "success",
           "completedAt": "2026-12-01T12:28:19.043Z"
+        },
+        {
+          "id": "recheck-source",
+          "status": "success"
+        },
+        {
+          "id": "recheck-backend",
+          "status": "success"
+        },
+        {
+          "id": "recheck-build",
+          "status": "success"
+        },
+        {
+          "id": "upload",
+          "status": "success"
+        },
+        {
+          "id": "production-review-submission",
+          "status": "success"
         }
       ],
       "targets": [
         "com.sunmkim.cloudboard/production"
       ],
-      "storeReview": "not-submitted",
+      "storeReview": "review-request-accepted-google-prechecks-running",
       "buildNumber": "81",
       "backend": {
         "runId": "41635107038",
@@ -2828,6 +2848,28 @@
         "validationMode": "skipped",
         "skipReason": "Local direct release. The aggregate emulator coverage gate has a pre-existing unregistered-suite failure; targeted checks and production compatibility passed.",
         "validationActor": "hyroxseouldev"
+      },
+      "completedAt": "2026-12-01T12:31:54.797Z",
+      "uploadStatus": "uploaded",
+      "storeEvidence": {
+        "submittedAt": "2026-12-01T21:31:10+09:00",
+        "observedAt": "2026-12-01T21:31:53.424659+09:00",
+        "platforms": [
+          "Android phone",
+          "Android TV"
+        ],
+        "packageName": "com.sunmkim.cloudboard",
+        "track": "production",
+        "releaseId": "7",
+        "trackId": "4697936926455709729",
+        "versionName": "2.2.1",
+        "versionCode": 81,
+        "rolloutPercent": 100,
+        "managedPublishing": true,
+        "status": "review-request-accepted-google-prechecks-running",
+        "previousPublicVersion": "2.0.5 (79)",
+        "url": "page: 5d7c66f9-d651-4ea3-9cd4-fed204a62e52",
+        "artifactSha256": "2a9f642a565391fa01f80ba246ecf97a4271acfdff0249f9507590fbf6c550e1"
       }
     }
   ]
