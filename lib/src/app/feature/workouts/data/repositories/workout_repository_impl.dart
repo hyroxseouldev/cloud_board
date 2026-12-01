@@ -102,17 +102,18 @@ class WorkoutRepositoryImpl
     final userId = _owner();
     // Retain full cached details already used by earlier app versions for offline
     // playback. Do not download every detail just to construct this catalog.
+    final cache = WorkoutSummaryAccumulator();
     final catalog = WorkoutSummaryAccumulator();
     final cached = await _firestore.loadCachedSummaries(userId);
-    catalog.add(
+    cache.add(
       cached,
       (item) => item.id,
       (item) => item.updatedAt,
       (item) => item.toEntity(),
       server: false,
     );
-    if (catalog.items.isNotEmpty) {
-      yield WorkoutCatalogPage(catalog.items, cached: true, ordered: true);
+    if (cache.items.isNotEmpty) {
+      yield WorkoutCatalogPage(cache.items, cached: true, ordered: true);
     }
     try {
       if (!await _firestore.hasSummaryCatalog(userId)) {
@@ -120,43 +121,35 @@ class WorkoutRepositoryImpl
         // summarize all earlier detail pages again when the next page arrives.
         // During migration the summary disk cache can be partial. Merge the
         // older detail cache as well so offline accounts retain every known row.
-        final cachedDetails = await _firestore.loadCached(userId);
+        final cachedDetails = await _firestore.loadCached(
+          userId,
+          firstPageOnly: true,
+        );
         if (cachedDetails.isNotEmpty) {
-          catalog.add(
+          cache.add(
             cachedDetails,
             (item) => item.id,
             (item) => item.updatedAt,
             (item) => summarizeWorkout(item.toEntity()),
             server: false,
           );
-          if (catalog.items.isNotEmpty) {
+          if (cache.items.isNotEmpty) {
             yield WorkoutCatalogPage(
-              catalog.items,
+              cache.items.take(workoutCatalogPageSize).toList(),
               cached: true,
               ordered: true,
             );
           }
         }
-        await for (final page in _firestore.loadPages(userId)) {
+        await for (final page in _legacyPages(userId)) {
           if (_auth.currentUser?.uid != userId) return;
-          var details = page.items;
-          if (page.complete && details.isEmpty && catalog.serverIds.isEmpty) {
-            final legacy = _local.load();
-            if (legacy.isNotEmpty) {
-              for (final workout in legacy) {
-                if (_auth.currentUser?.uid != userId) return;
-                await _saveForUser(workout.toEntity(), _requireUser());
-              }
-              await _local.clear();
-              details = await _firestore.load(userId);
-            }
-          }
           final changed = catalog.add(
-            details,
+            page.items,
             (item) => item.id,
             (item) => item.updatedAt,
             (item) => summarizeWorkout(item.toEntity()),
             complete: page.complete,
+            cursorOrdered: true,
           );
           _rememberVersions(
             userId,
@@ -180,6 +173,7 @@ class WorkoutRepositoryImpl
           (item) => item.updatedAt,
           (item) => item.toEntity(),
           complete: page.complete,
+          cursorOrdered: true,
         );
         _rememberVersions(
           userId,
@@ -198,19 +192,105 @@ class WorkoutRepositoryImpl
           ordered: true,
         );
       }
-    } catch (_) {
-      if (requireServer) rethrow;
-      if (catalog.items.isNotEmpty) return;
-      final legacyCache = await _firestore.loadCached(userId);
-      if (legacyCache.isEmpty) rethrow;
-      catalog.add(
-        legacyCache,
-        (item) => item.id,
-        (item) => item.updatedAt,
-        (item) => summarizeWorkout(item.toEntity()),
-        server: false,
-      );
-      yield WorkoutCatalogPage(catalog.items, cached: true, ordered: true);
+    } catch (error) {
+      if (_auth.currentUser?.uid != userId) return;
+      if (error is FirebaseException &&
+          (error.code == 'unavailable' || error.code == 'deadline-exceeded')) {
+        // Older cached pages remain browsable offline. A failed server request
+        // never establishes server completeness or removes locally known rows.
+        await for (final page in _offlinePages(userId, catalog, error)) {
+          if (_auth.currentUser?.uid != userId) return;
+          yield page;
+        }
+      }
+      if (requireServer || cache.items.isEmpty && catalog.items.isEmpty) {
+        rethrow;
+      }
+    }
+  }
+
+  Stream<({List<WorkoutModel> items, bool complete})> _legacyPages(
+    String userId,
+  ) async* {
+    var first = true;
+    await for (final page in _firestore.loadPages(userId)) {
+      if (_auth.currentUser?.uid != userId) return;
+      if (first && page.complete && page.items.isEmpty) {
+        final legacy = _local.load();
+        if (legacy.isNotEmpty) {
+          for (final workout in legacy) {
+            if (_auth.currentUser?.uid != userId) return;
+            await _saveForUser(workout.toEntity(), _requireUser());
+          }
+          await _local.clear();
+          yield* _firestore.loadPages(userId);
+          return;
+        }
+      }
+      first = false;
+      yield page;
+    }
+  }
+
+  Stream<WorkoutCatalogPage> _offlinePages(
+    String owner,
+    WorkoutSummaryAccumulator catalog,
+    Object error,
+  ) async* {
+    // Merge the two ordered disk indexes. Older installs may have a detail but
+    // no summary, and an overlapping document must occupy only one page slot.
+    final seen = {...catalog.serverIds};
+    final summaries = StreamIterator(
+      _firestore
+          .offlineSummaries(owner)
+          .expand((rows) => rows.map((row) => row.toEntity())),
+    );
+    final details = StreamIterator(
+      _firestore
+          .offlineDetails(owner)
+          .expand(
+            (rows) => rows.map((row) => summarizeWorkout(row.toEntity())),
+          ),
+    );
+    try {
+      var hasSummary = await summaries.moveNext();
+      var hasDetail = await details.moveNext();
+      while (hasSummary || hasDetail) {
+        final batch = <WorkoutSummary>[];
+        while ((hasSummary || hasDetail) &&
+            batch.length < workoutCatalogPageSize) {
+          if (_auth.currentUser?.uid != owner) return;
+          final useSummary =
+              hasSummary &&
+              (!hasDetail ||
+                  compareWorkoutSummaries(summaries.current, details.current) <=
+                      0);
+          final item = useSummary ? summaries.current : details.current;
+          if (seen.add(item.id)) batch.add(item);
+          if (useSummary) {
+            hasSummary = await summaries.moveNext();
+          } else {
+            hasDetail = await details.moveNext();
+          }
+        }
+        catalog.add(
+          batch,
+          (row) => row.id,
+          (row) => row.updatedAt,
+          (row) => row,
+          server: false,
+        );
+        yield WorkoutCatalogPage(
+          catalog.items,
+          cached: true,
+          ordered: true,
+          offlineError: error,
+          complete: !hasSummary && !hasDetail,
+        );
+      }
+    } finally {
+      await summaries.cancel();
+      await details.cancel();
     }
   }
 
@@ -416,6 +496,7 @@ class WorkoutSummaryAccumulator {
     WorkoutSummary Function(T) decode, {
     bool server = true,
     bool complete = false,
+    bool cursorOrdered = false,
   }) {
     final changed = <String, WorkoutSummary>{};
     final observed = <WorkoutSummary>[];
@@ -437,7 +518,12 @@ class WorkoutSummaryAccumulator {
       _versions.remove(id);
       _values.remove(id);
     }
-    items = mergeWorkoutSummaries(items, changed, removed: removed);
+    // Preserve the database cursor's order even on clients whose DateTime
+    // rounds a sub-millisecond timestamp. Re-sorting later pages could move
+    // unseen rows onto pages the user already visited.
+    items = cursorOrdered
+        ? List.unmodifiable(serverIds.map((id) => _values[id]!))
+        : mergeWorkoutSummaries(items, changed, removed: removed);
     return observed;
   }
 }

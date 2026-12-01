@@ -134,8 +134,10 @@ class _FirestoreSource extends WorkoutFirestoreDataSource {
   final List<Workout> cached;
   final pages = StreamController<({List<WorkoutModel> items, bool complete})>();
   @override
-  Future<List<WorkoutModel>> loadCached(String userId) async =>
-      cached.map(WorkoutModel.fromEntity).toList();
+  Future<List<WorkoutModel>> loadCached(
+    String userId, {
+    bool firstPageOnly = false,
+  }) async => cached.map(WorkoutModel.fromEntity).toList();
   @override
   Stream<({List<WorkoutModel> items, bool complete})> loadPages(
     String userId,

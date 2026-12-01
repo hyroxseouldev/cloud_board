@@ -32,7 +32,7 @@ void main() {
       expect(repository.refreshes, 1);
       expect(
         container.read(workoutControllerProvider).requireValue.map((w) => w.id),
-        ['a', 'b'],
+        ['b', 'a'], // Equal timestamps follow the Firestore cursor's ID order.
       );
       controller.remove('b');
       controller.upsert(_workout('d', name: 'Saved during refresh'));

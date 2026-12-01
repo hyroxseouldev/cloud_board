@@ -1,4 +1,4 @@
-import {verifyDisplayBatch} from './display-recovery.js';
+import {tvInstallationPatch, verifyDisplayBatch} from './display-recovery.js';
 import {getApps, initializeApp} from 'firebase-admin/app';
 import {getDatabase} from 'firebase-admin/database';
 
@@ -42,11 +42,28 @@ async function writeProof(database, auth, data, options) {
       [`users/${ownerId}/devices/${deviceId}/connectionVerification`]: proof,
       [`displayConnectionOperations/${ownerId}/${operationId}`]: receipt,
     });
-    return result;
   } catch (error) {
     if (error.code !== 'PERMISSION_DENIED') throw error;
     return null;
   }
+  if (recoveryProtocol === 1 && data.appVersion && data.appBuild) {
+    // Use the normal device scope after the restricted writer accepted the
+    // proof. If another connection or pairing won the race, leave it alone.
+    try {
+      await database.ref(`users/${ownerId}/devices/${deviceId}`).transaction(device => {
+        if (device === null) return null;
+        const current = device.connectionVerification;
+        if (current?.operationId !== operationId || current.connectionId !== connectionId ||
+            current.requestStartedAtMs !== requestStartedAtMs) return;
+        const patch = tvInstallationPatch(device, data, auth.uid, requestStartedAtMs);
+        if (patch) return {...device, ...patch};
+      }, undefined, false);
+    } catch {
+      // Presence publication can still report the same package independently.
+      console.warn('Verified TV installation metadata was not recorded');
+    }
+  }
+  return result;
 }
 
 // A burst of first connections must share one root snapshot. A new burst arriving

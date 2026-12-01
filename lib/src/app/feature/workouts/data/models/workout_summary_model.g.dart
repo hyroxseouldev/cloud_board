@@ -6,19 +6,18 @@ part of 'workout_summary_model.dart';
 // JsonSerializableGenerator
 // **************************************************************************
 
-WorkoutSummaryModel _$WorkoutSummaryModelFromJson(Map<String, dynamic> json) =>
-    WorkoutSummaryModel(
-      id: json['id'] as String,
-      name: json['name'] as String,
-      folder: json['folder'] as String,
-      imageSource: json['imageSource'] as String,
-      moduleCount: (json['moduleCount'] as num).toInt(),
-      durationSeconds: (json['durationSeconds'] as num).toInt(),
-      durationKind: json['durationKind'] as String? ?? 'fixed',
-      updatedAt: const FirestoreTimestampConverter().fromJson(
-        json['updatedAt'],
-      ),
-    );
+WorkoutSummaryModel _$WorkoutSummaryModelFromJson(
+  Map<String, dynamic> json,
+) => WorkoutSummaryModel(
+  id: json['id'] as String,
+  name: json['name'] as String,
+  folder: json['folder'] as String,
+  imageSource: WorkoutSummaryModel._imageSource(json, 'imageSource') as String,
+  moduleCount: (json['moduleCount'] as num).toInt(),
+  durationSeconds: (json['durationSeconds'] as num).toInt(),
+  durationKind: json['durationKind'] as String? ?? 'fixed',
+  updatedAt: const FirestoreTimestampConverter().fromJson(json['updatedAt']),
+);
 
 Map<String, dynamic> _$WorkoutSummaryModelToJson(
   WorkoutSummaryModel instance,

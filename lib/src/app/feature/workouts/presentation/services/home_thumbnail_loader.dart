@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -101,7 +103,22 @@ class HomeThumbnailCache {
     }
     // One active request and at most eight visible cells waiting, never a page
     // of original-image requests. Miss/error has a stable placeholder this visit.
-    if (_queued >= 8) return Future.value(null);
+    if (_queued >= 8) {
+      if (isVisible == null) return Future.value(null);
+      // A tall viewport or fast page switch can fill the queue. A mounted
+      // cell takes the next available slot, a recycled cell starts no I/O.
+      return _queue.then(
+        (_) => isVisible()
+            ? load(
+                source,
+                cacheKey: key,
+                workoutId: workoutId,
+                updatedAt: updatedAt,
+                isVisible: isVisible,
+              )
+            : null,
+      );
+    }
     _queued++;
     var cancelled = false;
     late Future<Uint8List?> future;
@@ -160,8 +177,8 @@ class HomeThumbnailCache {
   }
 }
 
-/// Only authenticated, bounded home renditions can cause network I/O. Missing,
-/// unsupported and old-server responses never fall back to an original GET.
+/// Managed assets use the private rendition gateway. The production project
+/// serves historical workout images through its owner-authenticated Storage API.
 class HomeThumbnailLoader {
   HomeThumbnailLoader(
     this.ownerId, {
@@ -305,6 +322,16 @@ class HomeThumbnailLoader {
     final client = _clientFactory();
     _requests.add(client);
     try {
+      if (usage.actorId != ownerId) return null;
+      if (usage.projectId == 'cloud-board-stationd') {
+        final storageUri = _productionWorkoutImageUri(
+          source,
+          ownerId,
+          usage.projectId,
+        );
+        if (storageUri == null) return null;
+        return await _loadStoragePreview(client, usage, storageUri);
+      }
       final uri = homeLegacyThumbnailUri(
         source: source,
         ownerId: ownerId,
@@ -323,6 +350,95 @@ class HomeThumbnailLoader {
       usage.dispose();
       _requests.remove(client);
       client.close();
+    }
+  }
+
+  // The production project has no managed-media gateway. Read only the current
+  // visible owner's canonical object, using Storage rules and an ID token.
+  // A download token embedded in an older summary must never authorize this GET.
+  Future<Uint8List?> _loadStoragePreview(
+    http.Client client,
+    ImageUsageDataSource usage,
+    Uri uri,
+  ) async {
+    usage.ensureCurrent();
+    final token = await usage.token();
+    usage.ensureCurrent();
+    if (_disposed || token.isEmpty) return null;
+    const limit = 10 * 1024 * 1024 - 1; // Existing workout upload limit.
+    final response = await client
+        .send(
+          http.Request('GET', uri)
+            ..followRedirects = false
+            ..headers['Authorization'] = 'Firebase $token',
+        )
+        .timeout(const Duration(seconds: 15));
+    final length = response.contentLength;
+    if (response.statusCode != 200 ||
+        length == null ||
+        length <= 0 ||
+        length > limit ||
+        !const {
+          'image/jpeg',
+          'image/png',
+        }.contains(response.headers['content-type']?.split(';').first)) {
+      await response.stream.listen((_) {}).cancel();
+      return null;
+    }
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.stream.timeout(
+      const Duration(seconds: 10),
+    )) {
+      usage.ensureCurrent();
+      if (_disposed || bytes.length + chunk.length > length) return null;
+      bytes.add(chunk);
+    }
+    if (bytes.length != length || _disposed) return null;
+    final thumbnail = await _resizeStoragePreview(bytes.takeBytes());
+    usage.ensureCurrent();
+    return _disposed ? null : thumbnail;
+  }
+
+  Future<Uint8List?> _resizeStoragePreview(Uint8List bytes) async {
+    final type = WorkoutImageSource.identify(bytes).contentType;
+    if (type != 'image/png' && type != 'image/jpeg') return null;
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    final codec = await ui.instantiateImageCodecWithSize(
+      buffer,
+      getTargetSize: (width, height) {
+        if (width > 8192 ||
+            height > 8192 ||
+            width * height > 16 * 1024 * 1024) {
+          throw const FormatException('Image dimensions exceed preview limits');
+        }
+        // Cap the uncompressed pixels as well as the longest edge so even a
+        // lossless, noisy PNG fits in the shared 64 KiB thumbnail cache.
+        final scale = math.min(
+          1.0,
+          math.min(
+            192 / math.max(width, height),
+            math.sqrt(15000 / (width * height)),
+          ),
+        );
+        return ui.TargetImageSize(
+          width: math.max(1, (width * scale).floor()),
+          height: math.max(1, (height * scale).floor()),
+        );
+      },
+    );
+    try {
+      if (codec.frameCount != 1) return null;
+      final image = (await codec.getNextFrame()).image;
+      try {
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        return data == null || data.lengthInBytes > homeThumbnailMaxBytes
+            ? null
+            : data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      codec.dispose();
     }
   }
 
@@ -452,6 +568,25 @@ bool homeLegacySourceOwned(String source, String ownerId) {
       RegExp(
         r'^workouts/[A-Za-z0-9_-]{1,128}/modules/[A-Za-z0-9_-]{1,128}/background$',
       ).hasMatch(relative);
+}
+
+Uri? _productionWorkoutImageUri(String source, String owner, String projectId) {
+  if (!homeLegacySourceOwned(source, owner)) return null;
+  final uri = Uri.parse(source);
+  final bucket = uri.scheme == 'gs' ? uri.host : uri.pathSegments[2];
+  if (bucket != '$projectId.firebasestorage.app' &&
+      bucket != '$projectId.appspot.com') {
+    return null;
+  }
+  final object = uri.scheme == 'gs'
+      ? uri.pathSegments.join('/')
+      : uri.pathSegments.last;
+  return Uri(
+    scheme: 'https',
+    host: 'firebasestorage.googleapis.com',
+    pathSegments: ['v0', 'b', bucket, 'o', object],
+    queryParameters: {'alt': 'media'},
+  );
 }
 
 Uri? homeLegacyThumbnailUri({

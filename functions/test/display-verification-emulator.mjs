@@ -25,7 +25,8 @@ const dbOwner = env.authenticatedContext('owner', owner.token).database();
 let batches = 0;
 const batch = (...args) => { batches++; return verifyDisplayBatch(...args); };
 function verify(id, at, actor = tv, deviceId = device.id) {
-  return verifyDisplayRegistration(admin, actor, {deviceId, operationId: id, connectionId: id},
+  return verifyDisplayRegistration(admin, actor, {deviceId, operationId: id, connectionId: id,
+    appVersion: id === 'second' ? '2.2.1' : '2.1.0', appBuild: id === 'second' ? '101' : '80'},
     {ownerId: owner.uid, requestStartedAtMs: at, authRecords: records}, batch);
 }
 const code = expected => e => e.details?.code === expected;
@@ -39,6 +40,9 @@ try {
   assert.equal(batches, 1, 'reconnect must not read or transact on the root');
   assert.deepEqual((await admin.ref('displayConnectionOperations/owner/second/result').get()).val(), fresh);
   assert.equal((await admin.ref(devicePath + '/connectionVerification/connectionId').get()).val(), 'second');
+  assert.equal((await admin.ref(devicePath + '/appVersion').get()).val(), '2.2.1');
+  assert.equal((await admin.ref(devicePath + '/appBuild').get()).val(), '101');
+  assert.equal((await admin.ref(devicePath + '/currentConnectionId').get()).exists(), false);
   assert.deepEqual(await verify('second', 2), fresh);
   await assert.rejects(verify('older', 1), code('request_superseded'));
   assert.equal((await admin.ref('displayConnectionOperations/owner/older').get()).exists(), false);
