@@ -1,3 +1,4 @@
+import 'package:cloud_board/src/app/core/services/display_server_clock.dart';
 import 'package:cloud_board/src/app/feature/device/domain/entities/display_heartbeat_policy.dart';
 import 'package:cloud_board/src/app/feature/device/data/datasources/device_pairing_realtime_data_source.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -5,7 +6,14 @@ import 'package:cloud_board/src/app/feature/device/data/models/display_preparati
 import 'package:cloud_board/src/app/feature/device/domain/entities/display_preparation.dart';
 
 class DisplayPreparationDataSource {
-  const DisplayPreparationDataSource(this.database, this.ownerId);
+  const DisplayPreparationDataSource(
+    this.database,
+    this.ownerId, {
+    this.clock,
+    this.serverRead,
+  });
+  final DisplayServerClock? clock;
+  final Future<Object?> Function(String)? serverRead;
   final FirebaseDatabase database;
   final String ownerId;
   DatabaseReference get _root =>
@@ -72,6 +80,14 @@ class DisplayPreparationDataSource {
     ready: ready,
     policy: policy,
     connectionId: connectionId,
+    beforeWrite: policy == null || connectionId == null || serverRead == null
+        ? null
+        : () => clock?.beforeHeartbeat(
+            (owner: ownerId, device: deviceId, connection: connectionId),
+            () => serverRead!(
+              'users/$ownerId/devices/$deviceId/presence/$connectionId/lastSeenAtMs',
+            ),
+          ),
   );
 
   Future<void> reportHealth(

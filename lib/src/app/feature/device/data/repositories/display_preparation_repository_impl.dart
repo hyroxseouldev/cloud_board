@@ -1,5 +1,7 @@
+import 'package:cloud_board/src/app/core/services/display_server_clock.dart';
 import 'package:cloud_board/src/app/feature/device/domain/entities/display_heartbeat_policy.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:cloud_board/src/app/core/services/realtime_server_reader.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:cloud_board/src/app/core/services/firebase_account_scope.dart';
 import 'package:cloud_board/src/app/feature/device/data/datasources/display_preparation_data_source.dart';
@@ -82,6 +84,11 @@ DisplayPreparationRepository displayPreparationRepository(Ref ref) {
         databaseURL: cloudBoardRealtimeDatabaseUrl,
       ),
       owner,
+      clock: ref.watch(displayServerClockProvider),
+      serverRead: RealtimeServerReader(
+        auth,
+        cloudBoardRealtimeDatabaseUrl,
+      ).read,
     ),
   );
 }

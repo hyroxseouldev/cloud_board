@@ -1,3 +1,4 @@
+import 'package:cloud_board/src/app/core/services/display_server_clock.dart';
 import 'package:cloud_board/src/app/feature/device/domain/usecases/complete_display_preparation.dart';
 import 'package:cloud_board/src/app/feature/playback/presentation/controllers/display_image_retention.dart';
 import 'package:cloud_board/src/app/core/runtime_policy/display_heartbeat_policy_service.dart';
@@ -49,6 +50,16 @@ void useDisplayPreparation(
   final repository = enabled
       ? ref.watch(displayPreparationRepositoryProvider)
       : null;
+
+  final clock = ref.watch(displayServerClockProvider);
+  useEffect(() {
+    if (!enabled || ownerId == null || connectionId == null) return null;
+    return clock.attach((
+      owner: ownerId,
+      device: deviceId,
+      connection: connectionId,
+    ));
+  }, [clock, enabled, ownerId, deviceId, connectionId]);
 
   final reporter = ref.watch(errorReporterProvider);
   final telemetry = ref.watch(operationTelemetryProvider);
