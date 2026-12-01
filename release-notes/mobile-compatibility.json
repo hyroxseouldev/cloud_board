@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "clientFingerprint": "8e540c18f7787ae5eb0adfcef757cb0a7b3328d444c3b3c6f9b2cf5508d9a2b0",
+  "backendFingerprint": "072b0ab70606271d1f44b6700b90f4e1e36ccea0757e86f80d778c4338903ee7",
+  "reviewedBy": "CloudBoard release integration",
+  "summary": "The handset uses the existing production lesson preparation, save and display recovery contracts. Usage enrollment and managed media callables remain confined to development.",
+  "emulatorSuites": [
+    "functions/test/display-recovery-emulator.mjs",
+    "functions/test/display-resume-emulator.mjs"
+  ],
+  "clientTests": [
+    "test/display_preparation_test.dart",
+    "test/preparation_subset_commit_test.dart",
+    "test/class_workflow_test.dart"
+  ],
+  "deferredFeatures": [
+    {
+      "id": "imageUsageEnrollment",
+      "beforeServer": "disabled",
+      "guard": "lib/src/app/feature/image_usage/data/image_usage_data_source.dart",
+      "test": "test/image_usage_test.dart"
+    }
+  ]
+}
