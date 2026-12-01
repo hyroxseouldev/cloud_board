@@ -3038,7 +3038,7 @@
       "tag": "v2.2.3",
       "version": "2.2.3",
       "actor": "hyroxseouldev",
-      "status": "running",
+      "status": "success",
       "startedAt": "2026-12-01T14:54:04.244Z",
       "validation": {
         "status": "not-run",
@@ -3070,12 +3070,32 @@
           "id": "inspect-artifact",
           "status": "success",
           "completedAt": "2026-12-01T14:57:02.880Z"
+        },
+        {
+          "id": "recheck-source",
+          "status": "success"
+        },
+        {
+          "id": "recheck-backend",
+          "status": "success"
+        },
+        {
+          "id": "recheck-build",
+          "status": "success"
+        },
+        {
+          "id": "upload",
+          "status": "success"
+        },
+        {
+          "id": "internal-release",
+          "status": "success"
         }
       ],
       "targets": [
         "com.sunmkim.cloudboard/internal"
       ],
-      "storeReview": "not-submitted",
+      "storeReview": "internal-available",
       "buildNumber": "83",
       "backend": {
         "runId": "41635107038",
@@ -3121,6 +3141,34 @@
         "validationMode": "skipped",
         "skipReason": "Local direct release; reuse functional PR evidence and run required production-backend compatibility.",
         "validationActor": "hyroxseouldev"
+      },
+      "internalEvidence": {
+        "versionCode": 83,
+        "versionName": "2.2.3",
+        "track": "internal",
+        "availableToTesters": true,
+        "releasedAt": "2026-12-02T00:00+09:00",
+        "releasedAtPrecision": "minute",
+        "observedAt": "2026-12-02T00:01:21.045212+09:00",
+        "releaseId": "35",
+        "trackId": "4700442584394694197",
+        "url": "https://play.google.com/console/u/0/developers/5882095575387783300/app/4975842846741924244/tracks/4700442584394694197?tab=releases",
+        "sha256": "c651baa20f58c2cdc8f66aecab4ca7f31ee0e3fd5896800ef3ff7af546ad274b"
+      },
+      "uploadStatus": "uploaded",
+      "completedAt": "2026-12-01T15:01:42.609Z",
+      "storeEvidence": {
+        "versionCode": 83,
+        "versionName": "2.2.3",
+        "track": "internal",
+        "availableToTesters": true,
+        "releasedAt": "2026-12-02T00:00+09:00",
+        "releasedAtPrecision": "minute",
+        "observedAt": "2026-12-02T00:01:21.045212+09:00",
+        "releaseId": "35",
+        "trackId": "4700442584394694197",
+        "url": "https://play.google.com/console/u/0/developers/5882095575387783300/app/4975842846741924244/tracks/4700442584394694197?tab=releases",
+        "sha256": "c651baa20f58c2cdc8f66aecab4ca7f31ee0e3fd5896800ef3ff7af546ad274b"
       }
     }
   ]
