@@ -2905,6 +2905,16 @@
         {
           "id": "allocate-build",
           "status": "success"
+        },
+        {
+          "id": "build",
+          "status": "success",
+          "completedAt": "2026-12-01T13:44:24.694Z"
+        },
+        {
+          "id": "inspect-artifact",
+          "status": "success",
+          "completedAt": "2026-12-01T13:44:24.699Z"
         }
       ],
       "targets": [
@@ -2922,6 +2932,41 @@
           "clientFingerprint": "e87016e41ec572a81911a05e1999fddf370e7662665666b22d8f98e7a63eb30c",
           "planHash": "b941ff96d19558320733eec60524a30cbc0a2aea55c0b38efcf0701822d05400"
         }
+      },
+      "mobile": {
+        "platform": "android-tv",
+        "package": "com.sunmkim.cloudboard",
+        "firebaseProject": "cloud-board-stationd",
+        "version": "2.2.2",
+        "build": "82",
+        "minSdk": 24,
+        "targetSdk": 36,
+        "dartArchitectures": [
+          "arm64-v8a",
+          "armeabi-v7a",
+          "x86_64"
+        ],
+        "uploadCertificateSha256": "25:DB:96:FB:58:18:5A:A1:52:87:4B:18:76:02:FE:0C:D6:4C:D5:F7:BA:DB:36:E0:BB:6C:A3:03:42:95:EE:71",
+        "artifactSha256": "14151f8d0d47c8043f79435b314bb6dfa713acb675cfcc31ada6c080b0ad7b2d",
+        "artifact": "app-production-release.aab",
+        "environment": "production",
+        "environmentBindingVerified": true,
+        "productionBindingVerified": true,
+        "schemaVersion": 5,
+        "kind": "mobile-source",
+        "sourceSha": "d3e1de5a00c0b8b84c66c2df11addee280ca7845",
+        "workflowSha": "d3e1de5a00c0b8b84c66c2df11addee280ca7845",
+        "controlSha": "d3e1de5a00c0b8b84c66c2df11addee280ca7845",
+        "sourceRef": "v2.2.2",
+        "deploymentTag": "v2.2.2",
+        "releaseTag": "v2.2.2",
+        "releaseMode": "release",
+        "runId": "1796132354857001",
+        "runAttempt": "1",
+        "origin": "direct-cli",
+        "validationMode": "skipped",
+        "skipReason": "Local direct release; reuse functional PR evidence and run required production-backend compatibility.",
+        "validationActor": "hyroxseouldev"
       }
     }
   ]
