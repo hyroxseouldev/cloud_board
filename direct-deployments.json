@@ -2733,6 +2733,57 @@
       },
       "uploadStatus": "uploaded",
       "completedAt": "2026-11-15T06:52:11.942Z"
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "direct-deployment",
+      "id": "1796127137341001",
+      "sourceSha": "c01f3393040d1a27e64f871ae1d736f9ee8b181d",
+      "environment": "production",
+      "project": "cloud-board-stationd",
+      "scope": "android",
+      "tag": "v2.2.1",
+      "version": "2.2.1",
+      "actor": "hyroxseouldev",
+      "status": "running",
+      "startedAt": "2026-12-01T12:21:30.979Z",
+      "validation": {
+        "status": "not-run",
+        "reason": "Local direct release. The aggregate emulator coverage gate has a pre-existing unregistered-suite failure; targeted checks and production compatibility passed."
+      },
+      "steps": [
+        {
+          "id": "verify-source",
+          "status": "success"
+        },
+        {
+          "id": "verify-environment",
+          "status": "success"
+        },
+        {
+          "id": "backend-compatibility",
+          "status": "success"
+        },
+        {
+          "id": "allocate-build",
+          "status": "success"
+        }
+      ],
+      "targets": [
+        "com.sunmkim.cloudboard/production"
+      ],
+      "storeReview": "not-submitted",
+      "buildNumber": "81",
+      "backend": {
+        "runId": "41635107038",
+        "sha": "f9edab461a148e68c995c1d97d160226bf1334c2",
+        "fingerprint": "072b0ab70606271d1f44b6700b90f4e1e36ccea0757e86f80d778c4338903ee7",
+        "compatibility": {
+          "method": "deployed-backend-contracts",
+          "clientFingerprint": "819876b3b48a8db5954b86d5ef4d1e7906447baf90e5b56d110a3ecc9521e374",
+          "planHash": "9ff7eacdc4d4dc717f5cc3140fb18d685c48523573dfc42eef0f3112e8694045"
+        }
+      }
     }
   ]
 }
