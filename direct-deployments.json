@@ -2915,6 +2915,26 @@
           "id": "inspect-artifact",
           "status": "success",
           "completedAt": "2026-12-01T13:44:24.699Z"
+        },
+        {
+          "id": "recheck-source",
+          "status": "success"
+        },
+        {
+          "id": "recheck-backend",
+          "status": "success"
+        },
+        {
+          "id": "recheck-build",
+          "status": "success"
+        },
+        {
+          "id": "upload",
+          "status": "success"
+        },
+        {
+          "id": "internal-release",
+          "status": "success"
         }
       ],
       "targets": [
@@ -2967,7 +2987,20 @@
         "validationMode": "skipped",
         "skipReason": "Local direct release; reuse functional PR evidence and run required production-backend compatibility.",
         "validationActor": "hyroxseouldev"
-      }
+      },
+      "internalEvidence": {
+        "versionCode": 82,
+        "versionName": "2.2.2",
+        "track": "internal",
+        "availableToTesters": true,
+        "releasedAt": "2026-12-01T22:46:36+09:00",
+        "observedAt": "2026-12-01T22:47:00.371899+09:00",
+        "releaseId": "34",
+        "trackId": "4700442584394694197",
+        "url": "page: 2d707a5f-f780-4431-821d-066d8df7e449",
+        "sha256": "14151f8d0d47c8043f79435b314bb6dfa713acb675cfcc31ada6c080b0ad7b2d"
+      },
+      "uploadStatus": "uploaded"
     }
   ]
 }
