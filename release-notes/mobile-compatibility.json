@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "clientFingerprint": "819876b3b48a8db5954b86d5ef4d1e7906447baf90e5b56d110a3ecc9521e374",
+  "backendFingerprint": "072b0ab70606271d1f44b6700b90f4e1e36ccea0757e86f80d778c4338903ee7",
+  "reviewedBy": "CloudBoard release integration",
+  "summary": "The production Android/TV bundle uses the existing lesson preparation, save and display recovery contracts. Usage enrollment and managed media callables remain confined to development.",
+  "emulatorSuites": [
+    "functions/test/display-recovery-emulator.mjs",
+    "functions/test/display-resume-emulator.mjs"
+  ],
+  "clientTests": [
+    "test/display_preparation_test.dart",
+    "test/preparation_subset_commit_test.dart",
+    "test/class_workflow_test.dart"
+  ],
+  "deferredFeatures": [
+    {
+      "id": "imageUsageEnrollment",
+      "beforeServer": "disabled",
+      "guard": "lib/src/app/feature/image_usage/data/image_usage_data_source.dart",
+      "test": "test/image_usage_test.dart"
+    }
+  ]
+}

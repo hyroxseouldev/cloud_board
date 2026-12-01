@@ -76,8 +76,9 @@ void main() {
     Future<http.Response> Function(http.Request)? send,
     Future<Object?> Function()? gate,
     String? Function()? actor,
+    String projectId = 'demo-usage',
   }) => ImageUsageDataSource(
-    projectId: 'demo-usage',
+    projectId: projectId,
     actorId: 'owner',
     currentActorId: actor ?? () => 'owner',
     token: () async => 'private-token',
@@ -86,6 +87,16 @@ void main() {
     send: send ?? (_) async => throw StateError('body must not be sent'),
     preferences: SharedPreferences.getInstance,
   );
+  test('production starts on the legacy path without reading a development gate', () async {
+    final source = client(
+      projectId: 'cloud-board-stationd',
+      call: (_, _) => throw StateError('no development callable'),
+      gate: () => throw StateError('no production usageGate read'),
+    );
+    expect(await source.enrolled(), isFalse);
+    source.dispose();
+    await expectLater(source.enrolled(), throwsA(isA<ImageUsageFailure>()));
+  });
   test(
     'decimal limits, complete DTO and quota/service copy remain distinct',
     () {

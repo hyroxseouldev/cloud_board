@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {directPlan} from './direct-plan.mjs';
 import {assertCleanSource, parseArgs, runRecordedStage} from './direct.mjs';
 import {functionTargets, developmentOnly} from './direct-targets.mjs';
+import {developmentFunctionNames} from '../../functions/src/development-backend-config.js';
 import {runtimeConfiguration, verifySecretBindings} from './direct-runtime.mjs';
 import {beginAttempt, updateAttempt, latestDirect, validateAttempt, ledgerBranch, repository} from './direct-receipts.mjs';
 import {manifestHash} from '../firebase/release.mjs';
@@ -74,7 +75,18 @@ test('explicit function targets preserve omitted, development-only and legacy bo
   for (const selected of [['account-deletion:omitted'], ['cloudboard-auth:cloudboardAuth'], ['account-deletion:cloudboardMedia']]) {
     assert.throws(() => functionTargets({environment: 'production', exports, selected}));
   }
-  assert.equal(functionTargets({environment: 'development', exports, selected: ['account-deletion:cloudboardMedia']}), 'functions:account-deletion:cloudboardMedia');
+  assert.equal(functionTargets({environment: 'development', exports, selected: ['account-deletion:saveWorkout']}), 'functions:account-deletion:saveWorkout');
+  // The control-only main port must use its existing backend allowlist, not
+  // provision newer develop-only endpoints to satisfy a fixture.
+  for (const name of developmentOnly) {
+    const selected = [`account-deletion:${name}`];
+    if (developmentFunctionNames.includes(name)) {
+      assert.equal(functionTargets({environment: 'development', exports, selected}), `functions:${selected[0]}`);
+    } else {
+      assert.throws(() => functionTargets({environment: 'development', exports, selected}), /environment-forbidden/);
+      assert(!dev.split(',').includes(`functions:${selected[0]}`));
+    }
+  }
 });
 test('runtime values preserve nonsecret configuration and never copy unknown credentials', () => {
   const inventory = vars => ({status: 'success', result: [{codebase: 'account-deletion', id: 'saveWorkout', environmentVariables: vars}]});
@@ -162,7 +174,12 @@ test('news requires real production deploy/upload evidence and ignores developme
 test('active workflows contain only operational observers and historical inputs are retained', () => {
   assert.deepEqual(readdirSync('.github/workflows').sort(), ['app-update-news.yml', 'native-development-readiness.yml']);
   assert.equal(readdirSync('tool/release/fixtures/retired-workflows').length, 7);
-  for (const file of readdirSync('.github/workflows')) assert(!readFileSync(`.github/workflows/${file}`, 'utf8').includes('uses: ./.github/workflows/'));
+  for (const file of readdirSync('.github/workflows')) {
+    const source = readFileSync(`.github/workflows/${file}`, 'utf8');
+    assert(!source.includes('uses: ./.github/workflows/'));
+    assert(!/^  (push|pull_request|pull_request_target|workflow_run|workflow_call):/m.test(source));
+    for (const retired of readdirSync('tool/release/fixtures/retired-workflows')) assert(!source.includes(retired));
+  }
 });
 test('real CLI dry-run reads fixed source only and does not request any deploy/build', () => {
   const head = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();

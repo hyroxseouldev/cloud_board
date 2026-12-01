@@ -2,8 +2,9 @@
 
 This is the replacement for GitHub Actions build/deploy workflows. A push, PR,
 merge or version tag does **not** deploy. Run one selected target from a clean
-checkout of an exact integrated commit. This change is developed on `develop`;
-it is not a production deployment or permission to change production data.
+checkout of an exact integrated commit. PR174 introduced the tools on `develop`; the separate main control-only port
+preserves main's application, backend and version. Neither integration is a
+production deployment or permission to change production data.
 
 ## Commands
 
@@ -15,10 +16,10 @@ upload. Use an Orca clean worktree; never reset/stash another checkout's changes
 node tool/release/direct.mjs --source FULL_40_CHARACTER_SHA --environment development --scope web
 node tool/release/direct.mjs --source FULL_40_CHARACTER_SHA --environment development --scope backend
 node tool/release/direct.mjs --source FULL_40_CHARACTER_SHA --environment development --scope rules
-node tool/release/direct.mjs --source FULL_40_CHARACTER_SHA --environment development --scope functions --functions account-deletion:saveWorkout,account-deletion:cloudboardMedia
+node tool/release/direct.mjs --source FULL_40_CHARACTER_SHA --environment development --scope functions --functions account-deletion:saveWorkout
 node tool/release/direct.mjs --source FULL_40_CHARACTER_SHA --environment development --scope ios --upload
 node tool/release/direct.mjs --source FULL_40_CHARACTER_SHA --environment development --scope android --upload
-node tool/release/direct.mjs --source FULL_40_CHARACTER_SHA --environment production --tag v2.1.6 --scope web
+node tool/release/direct.mjs --source FULL_40_CHARACTER_SHA --environment production --tag v2.1.0 --scope web
 ```
 
 The examples are plans, not deployment commands. An executing development source
@@ -46,6 +47,9 @@ accidentally exposed, omitted schedules, and the externally managed/legacy
 `developmentFunctionNames` and the `cloudboardSetDisplayState` isolated package,
 including its pinned functions-legacy build. Explicit selected function deploys
 retain reviewed retry flags (`--force`); no whole-codebase deletion is requested.
+Before any production backend/rules/function write, the CLI checks that the
+latest installed production clients have frozen contracts, using direct receipts
+or historical workflow uploads. Missing inventory or contracts block the write.
 No policy document is activated or account enrolled by this CLI.
 
 ## Local prerequisites and evidence
@@ -88,8 +92,10 @@ selected; no EAS migration is introduced.
 For iOS, use the existing `APP_STORE_CONNECT_API_KEY_PATH` named
 `AuthKey_<KEY_ID>.p8`, `APP_STORE_CONNECT_KEY_ID`,
 `APP_STORE_CONNECT_ISSUER_ID`, `IOS_TEAM_ID`, and `IOS_EXPORT_OPTIONS_PATH`.
-The development export file is `ios/ExportOptions-Development.plist` from the iOS
-configuration change. The local Apple Distribution identity and profiles must
+On a source containing the development iOS configuration, the export file is
+`ios/ExportOptions-Development.plist`. This main control-only port does not add
+that develop configuration; use the explicitly integrated development source
+and its reviewed export file for development iOS. The local Apple Distribution identity and profiles must
 already be installed. The CLI neither copies nor deletes that credential.
 It reuses Flutter archive, entitlement preparation, xcodebuild export,
 `inspect_ios_signing.py`, `inspect_native.py`, build-history recheck and altool.
@@ -177,38 +183,30 @@ support runtime code is retained. The retired STA-191 webhook is not restored.
 
 ## Required-check migration and cutover
 
-Ruleset **24924061** still requires `firebase-required` on main/develop until an
-administrator applies the reviewed migration. Removing workflow files alone will
-leave a PR waiting forever. The migration removes only that required CI context;
-PR review/thread resolution, force-push/deletion protection, bypass actors and
-all other parameters remain. Tag ruleset **25151950** is untouched.
+The coordinator removed only the `firebase-required` required-status-check rule
+from ruleset **24924061** on 2026-11-14, before this main port. The supplied
+before/after receipts confirm that PR/thread, force-push/deletion, branch conditions
+and bypass settings remain unchanged. All tag rules remain outside this change.
+This worker made no protection changes and needs no fake check or forced merge.
 
-The exact before/after payloads from the 2026-11-14 read are
-`ruleset-24924061-restore.json` and `ruleset-24924061-direct.json`. Refresh the read
-before applying so unrelated intervening changes are not overwritten:
+`ruleset-24924061-restore.json` and `ruleset-24924061-direct.json` are historical
+fixture payloads for the read-only transformer tests, not instructions to reapply
+a stale snapshot. `tool/firebase/repository-rules.mjs` observes the expected
+post-cutover protections. A removed required context is not a test result.
 
-```sh
-gh api repos/hyroxseouldev/cloud_board/rulesets/24924061 > /tmp/cloudboard-ruleset-before.json
-node tool/firebase/migrate-direct-rules.mjs /tmp/cloudboard-ruleset-before.json > /tmp/cloudboard-ruleset-direct.json
-# Review the JSON diff; only firebase-required must disappear.
-# Administrator action, NOT executed by this implementation:
-gh api --method PUT repos/hyroxseouldev/cloud_board/rulesets/24924061 --input /tmp/cloudboard-ruleset-direct.json
-```
+PR174 is integrated on develop at `ed18722910eb58af4686c4559183e8063adcf6c9`.
+The separate main PR ports only control tools, workflow definitions, fixtures and
+documentation. Its base is `f9edab461a148e68c995c1d97d160226bf1334c2` with app
+version **2.1.0+8**. No develop application/backend/version changes are promoted.
+The development function selector uses main's existing allowlist and therefore
+rejects newer develop-only endpoints even if a supplied export declares them.
 
-The transformer has no write mode and preserves unrelated required checks.
-Confirm the effective rules with `node tool/firebase/repository-rules.mjs check`.
-It intentionally reports the dead context until migration occurs. A record check
-or a removed required context is not a test result.
-
-The coordinator owns PR integration/migration. First inventory and finish/cancel
-old deployment runs explicitly; do not mix workflow and direct writers. Merge the
-reviewed change into develop after the minimal rules migration. Main still has
-its own files until separately integrated: use a **workflow/control-tools-only**
-main PR for removal+receipt observers+required-rule expectations, preserving main
-app/backend/version content. Do not promote all develop application changes just
-to stop handoff emails. Review that source diff independently; opening a develop
-PR may still trigger the old default-branch PR workflow before this cleanup.
-No main push or protection change is a Firebase/store deployment.
+The coordinator owns main integration and any handling of already-running old
+workflows. Once the removal is merged to main, subsequent PR/push/tag activity
+has no handoff CI or deployment workflow here to start. Previously queued runs
+and received mail are not erased; retained operational workflows may still send
+their own failure notifications. Do not mix old workflow and direct writers.
+No push or protection change is a Firebase/store deployment.
 
 ### Recovery
 
@@ -248,21 +246,9 @@ work. The dry-run/fixture timings are **not** service deployment timings.
 
 ## Verification of this implementation
 
-Focused Node script/receipt/workflow-fixture tests: **198 passed, 0 failed,
-0 skipped** on Node 24 and repository Node 22 before final readback additions.
-The added direct readback/receipt suite has **16 passed, 0 failed, 0 skipped**.
-Integration on develop 2.1.6+10 repeated the 32 relevant source/environment/direct
-tests successfully; unchanged historical checks reuse their existing results. Native
-artifact Python fixtures: **5 passed**; iOS signing fixtures: **4 passed**.
-Actual CLI dry-runs cover all six development scopes and produce plans only.
-The first combined run found one historical fixture path still pointing to a
-removed workflow; the path was corrected, without deleting/skipping its assertions.
-
-The execution environment initially resolved Node 24 and no `flutter` in PATH.
-Installed Node 22.21.1 and Flutter 3.47.8 were found at the existing local SDK
-locations; execution requires Node 22 and the source-pinned Flutter version.
-Set `FLUTTER_BIN` to the existing pinned SDK path if not on PATH. No SDK install,
-full application build/test, Firebase deployment, canary write, store build/upload,
-receipt-branch write, tag creation, ruleset update or policy enrollment was
-performed in this implementation task. Provider/credential/signing acceptance and
-real target elapsed times remain **unverified** until an authorized execution.
+The original PR174 verification is recorded in its [develop handoff](https://github.com/hyroxseouldev/cloud_board/blob/ed18722910eb58af4686c4559183e8063adcf6c9/docs/operations/direct-release/verification.md).
+The main port's exact source comparison, focused rechecks, offline plans and
+unmodified application/backend/version evidence are in [verification.md](verification.md).
+Identical helper and historical fixture results are reused; test result reuse is
+not a new CI run. Actual builds, service deployments, credentials, signing,
+uploads and elapsed deployment time are **unverified** by this control-only task.
