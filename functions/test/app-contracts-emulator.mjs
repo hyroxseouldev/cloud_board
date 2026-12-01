@@ -43,7 +43,12 @@ try {
         assert.equal((await get(ref(tv, 'users/owner/activeSession/id'))).val(), state.id);
         if (split) assert.equal((await get(ref(tv, `users/owner/playbackSnapshots/${state.id}/id`))).val(), snapshot.id);
         else assert.equal((await get(ref(tv, 'users/owner/activeSession/workoutSnapshot/id'))).val(), state.workoutSnapshot.id);
-        await assertSucceeds(update(ref(tv, 'users/owner/devices/tv'), {ackRevision: state.revision, sessionId: state.id}));
+        const deviceRef = ref(tv, 'users/owner/devices/tv');
+        await assertFails(update(deviceRef, {ackRevision: state.revision, sessionId: state.id}));
+        await assertSucceeds(update(deviceRef, {acknowledgedRevision: state.revision, currentSessionId: state.id}));
+        const device = (await get(ref(owner.database(), 'users/owner/devices/tv'))).val();
+        assert.equal(device.acknowledgedRevision, state.revision);
+        assert.equal(device.currentSessionId, state.id);
         for (const uid of ['other', 'unpaired-tv']) {
           const foreign = env.authenticatedContext(uid).database();
           await assertFails(get(ref(foreign, 'users/owner/activeSession')));
@@ -69,6 +74,7 @@ try {
         await env.withSecurityRulesDisabled(c => set(ref(c.database(), 'displayAccess/tv'), null));
         await assertFails(get(ref(tv, 'users/owner/activeSession')));
         await assertFails(update(ref(tv, 'users/owner/devices/tv'), {ackRevision: 99}));
+        await assertFails(update(deviceRef, {acknowledgedRevision: 99}));
       }
     }
     console.log(`PASS ${file}: supported paid v1/v2, paired TV, expired v2 continuation/v1 stop, immutable v2 class, foreign/removed targets`);
