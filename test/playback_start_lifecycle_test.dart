@@ -1,3 +1,10 @@
+import 'package:shadcn_ui/shadcn_ui.dart' as shadcn;
+import 'package:cloud_board/src/app/feature/workouts/presentation/widgets/workout_slide_preview.dart';
+import 'package:cloud_board/src/app/feature/playback/presentation/controllers/playback_progress.dart';
+import 'package:cloud_board/src/app/feature/image_usage/data/image_usage_data_source.dart';
+import 'package:cloud_board/src/app/feature/image_usage/data/image_usage_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'dart:async';
 
 import 'package:cloud_board/src/app/core/diagnostics/diagnostics_provider.dart';
@@ -105,6 +112,10 @@ void main() {
         PlaybackStatus.completed,
       );
       expect(h.receiptEvents, isEmpty);
+      expect(
+        h.container.read(playbackStartProgressProvider),
+        '시작 승인 완료 · TV 응답 확인 중',
+      );
 
       // Publish the new session first. The old display receipts must neither
       // satisfy nor cancel the new start's receipt observer.
@@ -123,6 +134,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(h.receiptEvents, hasLength(_targets.length));
+      expect(h.container.read(playbackStartProgressProvider), isNull);
       expect(
         h.receiptEvents.every(
           (event) =>
@@ -202,8 +214,8 @@ void main() {
         expect(find.text('수업 준비'), findsOneWidget);
         expect(h.preparation.value.targetDeviceIds, unorderedEquals(_targets));
         expect(h.preparation.values.length, 3);
-        final start = find.widgetWithText(FilledButton, '수업 시작');
-        expect(tester.widget<FilledButton>(start).onPressed, isNotNull);
+        final start = find.widgetWithText(shadcn.ShadButton, '수업 시작');
+        expect(tester.widget<shadcn.ShadButton>(start).onPressed, isNotNull);
         h.preferences.gate = Completer<void>();
         await tester.tap(start);
         await tester.pump();
@@ -229,6 +241,76 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'ready subset from actual list caller commits exact IDs and keeps active session',
+    (tester) async {
+      final h = await _Harness.create();
+      addTearDown(h.dispose);
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const WorkoutListScreen()),
+          GoRoute(
+            path: '/player/:id',
+            builder: (_, _) => const Scaffold(body: Text('진행 중 수업')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: h.container,
+          child: MaterialApp.router(
+            theme: XonTheme.light,
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('재생').first);
+      await tester.pumpAndSettle();
+      expect(h.preparation.requests, 1);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('preparation-device-tv-c')),
+      );
+      await tester.tap(find.byKey(const ValueKey('preparation-device-tv-c')));
+      await tester.pumpAndSettle();
+      expect(h.preparation.requests, 1);
+      final start = find.widgetWithText(shadcn.ShadButton, '수업 시작');
+      expect(tester.widget<shadcn.ShadButton>(start).onPressed, isNotNull);
+      expect(find.byType(WorkoutSlidePreview), findsNothing);
+      h.preferences.gate = Completer<void>();
+      await tester.tap(start);
+      await tester.pump();
+      expect(
+        h.container.read(playbackStartProgressProvider),
+        '최신 수업 설정·이용 상태 확인 중',
+      );
+      expect(h.repository.starts, 0);
+      h.preferences.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(h.repository.starts, 1);
+      final active = h.repository.session;
+      expect(active!.targetDeviceIds, unorderedEquals(['tv-a', 'tv-b']));
+      expect(active.status, PlaybackStatus.playing);
+      expect(find.text('진행 중 수업'), findsOneWidget);
+      expect(find.byType(WorkoutSlidePreview), findsNothing);
+      await tester.pumpAndSettle();
+      expect(h.repository.starts, 1);
+      expect(h.repository.session, same(active));
+      expect(
+        h.container.read(playbackActionControllerProvider).hasError,
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await h.dispose();
+    },
+  );
+
   for (final delayed in ['preferences', 'device']) {
     test(
       'real generated start survives delayed $delayed across disposal frames',
@@ -469,6 +551,20 @@ class _Harness {
     );
     h.container = ProviderContainer(
       overrides: [
+        imageUsageSourceProvider.overrideWith(
+          (_) => ImageUsageDataSource(
+            projectId: 'demo-legacy-playback',
+            actorId: 'owner',
+            currentActorId: () => 'owner',
+            token: () async => 'fixture',
+            readGate: () async => null,
+            call: (_, _) async =>
+                throw StateError('Legacy must not call admission'),
+            send: (_) async =>
+                throw StateError('No managed body in legacy fixture'),
+            preferences: SharedPreferences.getInstance,
+          ),
+        ),
         fixtureSavedSlideOrder,
         memoryWorkoutRecovery,
         if (captureReceipts)
@@ -600,6 +696,7 @@ class _Devices extends Fake implements DevicePairingRepository {
 }
 
 class _Preparation extends Fake implements DisplayPreparationRepository {
+  int requests = 0;
   _Preparation() {
     value = prepareDisplayCandidate(
       _workout,
@@ -625,6 +722,7 @@ class _Preparation extends Fake implements DisplayPreparationRepository {
   late Map<String, DisplayPreparationReceipt> values;
   @override
   Future<void> request(DisplayPreparation request) async {
+    requests++;
     value = request;
     values = {
       for (final id in request.targetDeviceIds)

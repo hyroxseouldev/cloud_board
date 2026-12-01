@@ -32,6 +32,73 @@ final _workout =
 
 void main() {
   testWidgets(
+    'carousel is immediate, lazy, and remains visible after jump and lock',
+    (tester) async {
+      final built = <int>{};
+      var current = 0;
+      var locked = false;
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return WorkoutControlPanel(
+                title: '수업',
+                moduleCount: 30,
+                currentModule: current,
+                paused: false,
+                busy: false,
+                locked: locked,
+                onPrevious: () => setState(() => current--),
+                onNext: () => setState(() => current++),
+                onToggle: () {},
+                onExit: () {},
+                onLockChanged: (value) => setState(() => locked = value),
+                onSelectModule: (index) async =>
+                    setState(() => current = index),
+                previewBuilder: (_, index) {
+                  built.add(index);
+                  return Text('image body $index');
+                },
+                timeline: const Text('00:30 · 운동 중'),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PageView), findsOneWidget);
+      expect(find.text('미리보기 보기'), findsNothing);
+      expect(find.text('미리보기 닫기'), findsNothing);
+      expect(find.byType(DropdownButtonFormField<int>), findsNothing);
+      expect(built, contains(0));
+      expect(built.every((index) => index <= 1), isTrue);
+      await tester.tap(find.byTooltip('다음 운동'));
+      await tester.pumpAndSettle();
+      expect(current, 1);
+      rebuild(() => current = 12);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PageView>(find.byType(PageView)).controller!.page,
+        12,
+      );
+      expect(built, contains(12));
+      expect(built.length, lessThan(8));
+      await tester.tap(find.text('터치 잠금'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(PageView), const Offset(-400, 0));
+      await tester.pumpAndSettle();
+      expect(current, 12);
+      expect(find.byType(PageView), findsOneWidget);
+      await tester.longPress(find.byKey(const ValueKey('unlock-controls')));
+      await tester.pumpAndSettle();
+      expect(locked, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'slide selection skips all remaining sets and rejects invalid targets',
     (tester) async {
       final container = ProviderContainer(

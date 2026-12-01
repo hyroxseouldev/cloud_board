@@ -1,7 +1,6 @@
 import 'package:cloud_board/src/app/core/theme/app_motion.dart';
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:cloud_board/src/app/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
@@ -98,18 +97,26 @@ SliverGridDelegateWithFixedCrossAxisCount workoutListGridDelegate(
   double width,
 ) {
   final scaler = MediaQuery.textScalerOf(context);
-  final minWidth = 440 + math.max(0, scaler.scale(16) - 16) * 10;
-  final textHeight =
-      (scaler.scale(17) * 1.3).ceilToDouble() * 2 +
-      4 +
-      (scaler.scale(14) * 1.3).ceilToDouble() +
-      4 +
-      (scaler.scale(14) * 1.3).ceilToDouble();
+  final minWidth = scaler.scale(16) > 22 ? 280.0 : 164.0;
+  final lines = scaler.scale(16) > 22 ? 2 : 1;
+  final columns = ((width + 12) / (minWidth + 12)).floor().clamp(1, 3);
+  final innerWidth = (width - (columns - 1) * 12) / columns - 20;
+  final stackedFooter = innerWidth < 106 + scaler.scale(13) * 3;
   return SliverGridDelegateWithFixedCrossAxisCount(
-    crossAxisCount: ((width + 16) / (minWidth + 16)).floor().clamp(1, 2),
-    mainAxisExtent: 32 + math.max(72, textHeight),
-    crossAxisSpacing: 16,
-    mainAxisSpacing: 16,
+    crossAxisCount: columns,
+    mainAxisExtent:
+        (innerWidth * 9 / 16 +
+                12 +
+                scaler.scale(16) * 1.3 * lines +
+                6 +
+                scaler.scale(12) * 1.4 * lines +
+                12 +
+                48 +
+                20 +
+                (stackedFooter ? scaler.scale(13) * 1.4 + 6 : 0))
+            .ceilToDouble(),
+    crossAxisSpacing: 12,
+    mainAxisSpacing: 12,
   );
 }
 
@@ -146,9 +153,7 @@ class WorkoutListSkeleton extends HookWidget {
     if (mobile) {
       return SliverList.list(
         key: const ValueKey('workout-list-skeleton'),
-        children: [
-          for (var i = 0; i < 2; i++) ...[row(), const Divider(height: 1)],
-        ],
+        children: [for (var i = 0; i < 2; i++) row()],
       );
     }
     return SliverLayoutBuilder(
@@ -181,31 +186,79 @@ class _SkeletonRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
-    final contents = Padding(
-      padding: EdgeInsets.symmetric(horizontal: framed ? 16 : 0, vertical: 16),
-      child: Row(
-        children: [
-          _block(width: framed ? 72 : 60, height: framed ? 72 : 60, radius: 12),
-          const SizedBox(width: 12),
-          Expanded(
+    final contents = LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked = constraints.maxWidth < 330 || scaler.scale(17) > 23;
+        if (framed) {
+          return Padding(
+            padding: const EdgeInsets.all(10),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _bar(0.70, scaler.scale(17) * 1.3),
-                const SizedBox(height: 4),
-                _bar(0.46, scaler.scale(14) * 1.3),
-                const SizedBox(height: 4),
-                _bar(0.23, scaler.scale(14) * 1.3),
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: _block(height: double.infinity, radius: 12),
+                ),
+                const SizedBox(height: 12),
+                _bar(.85, scaler.scale(17) * 1.3),
+                const SizedBox(height: 6),
+                _bar(.8, scaler.scale(12) * 1.4),
+                const Spacer(),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: _block(width: 102, height: 48, radius: 12),
+                ),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
-          _block(width: 48, height: 48, radius: 12),
-          const SizedBox(width: 6),
-          _block(width: 48, height: 48, radius: 12),
-        ],
-      ),
+          );
+        }
+        final details = Row(
+          children: [
+            _block(width: 96, height: 96 * 9 / 16, radius: 12),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _bar(.85, scaler.scale(17) * 1.3),
+                  const SizedBox(height: 6),
+                  _bar(.80, scaler.scale(12) * 1.4),
+                  const SizedBox(height: 4),
+                  _bar(.35, scaler.scale(13) * 1.4),
+                ],
+              ),
+            ),
+          ],
+        );
+        final actions = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _block(width: 48, height: 48, radius: 12),
+            const SizedBox(width: 6),
+            _block(width: 48, height: 48, radius: 12),
+          ],
+        );
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          child: stacked
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    details,
+                    const SizedBox(height: 12),
+                    Align(alignment: Alignment.centerRight, child: actions),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(child: details),
+                    const SizedBox(width: 8),
+                    actions,
+                  ],
+                ),
+        );
+      },
     );
     final animated = reducedMotion
         ? contents
@@ -222,15 +275,15 @@ class _SkeletonRow extends StatelessWidget {
               child: child,
             ),
           );
-    return framed
-        ? DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border.all(color: AppColors.line),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: animated,
-          )
-        : animated;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: framed
+            ? Border.all(color: AppColors.line)
+            : const Border(bottom: BorderSide(color: AppColors.line)),
+        borderRadius: framed ? BorderRadius.circular(14) : null,
+      ),
+      child: animated,
+    );
   }
 
   Widget _bar(double fraction, double height) => SizedBox(

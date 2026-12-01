@@ -27,7 +27,8 @@ import 'package:cloud_board/src/app/core/services/workout_media_controller.dart'
 import 'package:cloud_board/src/app/core/widgets/async_action_overlay.dart';
 
 import 'package:cloud_board/src/app/feature/workouts/presentation/widgets/workout_control_panel.dart';
-import 'package:cloud_board/src/app/feature/workouts/presentation/widgets/workout_slide_preview.dart';
+import 'package:cloud_board/src/app/feature/workouts/presentation/widgets/workout_preview_frame.dart';
+import 'package:cloud_board/src/app/feature/workouts/domain/workout_timeline.dart';
 
 import 'package:cloud_board/src/app/feature/playback/presentation/controllers/playback_session_controller.dart';
 import 'package:cloud_board/src/app/feature/playback/presentation/controllers/display_playback_session.dart';
@@ -148,6 +149,12 @@ class WorkoutPlayerScreen extends HookConsumerWidget {
     return _WorkoutPlayerBody(
       key: ValueKey(sessionId ?? workout.id),
       workout: workout,
+      // Session-less and selected-TV controllers render visible carousel images.
+      // Keep audience displays and legacy empty-target sessions unchanged.
+      remoteController:
+          !displayMode &&
+          (sessionId == null ||
+              remoteSession?.targetDeviceIds.isNotEmpty == true),
       startModule: startModule,
       sessionId: sessionId,
       displayMode: displayMode,
@@ -161,6 +168,7 @@ class _WorkoutPlayerBody extends HookConsumerWidget {
   const _WorkoutPlayerBody({
     super.key,
     required this.workout,
+    required this.remoteController,
     required this.startModule,
     required this.sessionId,
     required this.displayMode,
@@ -169,6 +177,7 @@ class _WorkoutPlayerBody extends HookConsumerWidget {
   });
 
   final Workout workout;
+  final bool remoteController;
   final int startModule;
   final String? sessionId;
   final bool displayMode;
@@ -338,12 +347,14 @@ class _WorkoutPlayerBody extends HookConsumerWidget {
     final isPreparing = state.briefing || state.countdownMs > 0;
     final imageSize = playbackImageSize(context);
     useEffect(() {
+      // Controllers render visible/adjacent pages without a separate warmup.
+      if (remoteController) return null;
       var cancelled = false;
       final moduleIndex = currentMediaStep?.moduleIndex;
       if (moduleIndex == null) return null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (cancelled || !context.mounted) return;
-        // Keep a small rolling window decoded on both controller and TV.
+        // Keep the rolling window for audience/legacy broadcast playback.
         unawaited(
           precacheWorkoutImages(
             context,
@@ -356,7 +367,7 @@ class _WorkoutPlayerBody extends HookConsumerWidget {
         );
       });
       return () => cancelled = true;
-    }, [workout, currentMediaStep?.moduleIndex, imageSize]);
+    }, [workout, currentMediaStep?.moduleIndex, imageSize, remoteController]);
     final exiting = useState(false);
     final exitFailed = useState(false);
     Future<void> finish() async {
@@ -587,11 +598,6 @@ class _WorkoutPlayerBody extends HookConsumerWidget {
               currentModule: step.moduleIndex,
               paused: state.isPaused,
               timerFinished: actions.forTimeEnded,
-              onFinishTimer:
-                  module.timerMode == WorkoutTimerMode.forTime &&
-                      !actions.forTimeEnded
-                  ? () => unawaited(actions.finishTimer())
-                  : null,
               timerResult: actions.forTimeEnded
                   ? "${state.timerCompleted ? '운동 완료' : '제한시간 도달'} · ${durationLabel(timerElapsedMs(module, step.duration * 1000, state.remainingMs) ~/ 1000)}"
                   : null,
@@ -614,14 +620,15 @@ class _WorkoutPlayerBody extends HookConsumerWidget {
               progress: timelineSection(WorkoutTimelineSection.progress),
               timeline: timelineSection(WorkoutTimelineSection.detail),
               previewBuilder: (context, index) {
-                if (index != step.moduleIndex) {
-                  return WorkoutSlidePreview(
-                    module: workout.modules[index],
-                    isRest: false,
-                    brandL: workout.brandL,
-                    brandR: workout.brandR,
-                  );
-                }
+                // Keep the same canvas/image ancestry and provider strategy when
+                // a visible thumbnail becomes current (or stops being current).
+                final current = index == step.moduleIndex;
+                final previewModule = workout.modules[index];
+                final phases = workoutModuleTimeline(previewModule);
+                final phase =
+                    phases.where((p) => !p.isRest).firstOrNull ??
+                    phases.firstOrNull;
+                final duration = (phase?.seconds ?? 0) * 1000;
                 return LayoutBuilder(
                   builder: (context, constraints) {
                     final scale = math.min(
@@ -629,26 +636,38 @@ class _WorkoutPlayerBody extends HookConsumerWidget {
                       constraints.maxHeight / 720,
                     );
                     return WorkoutSlideCanvas(
-                      module: module,
-                      isRest: step.isRest,
-                      secondsLeft: state.secondsLeft,
-                      remainingMs: state.remainingMs,
-                      durationMs: step.duration * 1000,
-                      set: step.set,
-                      totalSets: step.totalSets,
-                      positionLabel: step.positionLabel,
-                      isPaused: state.isPaused,
+                      module: previewModule,
+                      preview: true,
+                      webHtmlElementStrategy:
+                          WorkoutPreviewFrame.webImageStrategy,
+                      isRest: current ? step.isRest : phase?.isRest ?? false,
+                      secondsLeft: current
+                          ? state.secondsLeft
+                          : duration ~/ 1000,
+                      remainingMs: current ? state.remainingMs : duration,
+                      durationMs: current ? step.duration * 1000 : duration,
+                      set: current ? step.set : phase?.set ?? 1,
+                      totalSets: current
+                          ? step.totalSets
+                          : phase?.totalSets ?? 1,
+                      positionLabel: current
+                          ? step.positionLabel
+                          : phase == null
+                          ? null
+                          : workoutPhaseLabel(previewModule, phase),
+                      isPaused: current ? state.isPaused : true,
                       brandL: workout.brandL,
                       brandR: workout.brandR,
                       scale: scale,
-                      showLoadingIndicator: true,
-                      timer: _PlayerTimer(
-                        workout: workout,
-                        startModule: startModule,
-                        sessionId: sessionId,
-                        displayMode: false,
-                        scale: scale,
-                      ),
+                      timer: current
+                          ? _PlayerTimer(
+                              workout: workout,
+                              startModule: startModule,
+                              sessionId: sessionId,
+                              displayMode: false,
+                              scale: scale,
+                            )
+                          : null,
                     );
                   },
                 );

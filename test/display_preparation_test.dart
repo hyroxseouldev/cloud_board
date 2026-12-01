@@ -66,6 +66,107 @@ DisplayPreparationProof proof(DisplayPreparation r) => DisplayPreparationProof(
 );
 
 void main() {
+  test('explicit cohort proof verifies only selected readiness, without changing candidate', () async {
+    final r = request(targets: ['tv', 'offline']);
+    final repository = _Preparation()
+      ..value = r
+      ..acks = {'tv': receipt(r)};
+    final devices = _Devices([device('tv'), device('offline', online: false)]);
+    final actions = DisplayPreparationActions(repository, devices);
+    final cohort = DisplayPreparationProof(
+      manifestHash: r.manifestHash,
+      clientFingerprint: preparationFingerprint(workout, r.targetDeviceIds),
+      preparedTargetDeviceIds: r.targetDeviceIds,
+      sessionId: r.sessionId,
+      revision: r.revision,
+    );
+    await actions.verifyStart(workout, ['tv'], cohort, nowMs: now);
+    for (final ids in [
+      <String>[],
+      ['tv', 'new'],
+      ['tv', 'tv'],
+      ['tv', 'offline'],
+    ]) {
+      await expectLater(
+        actions.verifyStart(workout, ids, cohort, nowMs: now),
+        throwsStateError,
+      );
+    }
+    // Existing proofs never gain implicit subset semantics.
+    await expectLater(
+      actions.verifyStart(workout, ['tv'], proof(r), nowMs: now),
+      throwsStateError,
+    );
+    await expectLater(
+      actions.verifyStart(
+        workout.copyWith(name: 'changed'),
+        ['tv'],
+        cohort,
+        nowMs: now,
+      ),
+      throwsStateError,
+    );
+    await expectLater(
+      actions.verifyStart(workout, ['tv'], cohort, nowMs: r.expiresAtMs),
+      throwsStateError,
+    );
+    repository.acks = {'tv': receipt(r, revision: r.revision + 1)};
+    await expectLater(
+      actions.verifyStart(workout, ['tv'], cohort, nowMs: now),
+      throwsStateError,
+    );
+    repository.acks = {'tv': receipt(r)};
+    devices.values = [device('offline', online: false)];
+    await expectLater(
+      actions.verifyStart(workout, ['tv'], cohort, nowMs: now),
+      throwsStateError,
+    );
+    devices.values = [device('tv')];
+    repository.value = request(targets: ['tv']);
+    await expectLater(
+      actions.verifyStart(workout, ['tv'], cohort, nowMs: now),
+      throwsStateError,
+    );
+  });
+
+  testWidgets(
+    'independent final evidence reads overlap; server clock remains last',
+    (tester) async {
+      final candidate = request();
+      final reads = <String>[];
+      final repository = _Preparation()
+        ..readRequest = () async {
+          reads.add('request');
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          return candidate;
+        }
+        ..readReceipts = () async {
+          reads.add('receipts');
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          return {'tv': receipt(candidate)};
+        };
+      var done = false;
+      final verification = DisplayPreparationActions(
+        repository,
+        _Devices([device('tv')]),
+        serverNow: () async {
+          reads.add('clock');
+          return now;
+        },
+      ).verifyStart(workout, ['tv'], proof(candidate)).then((_) => done = true);
+      await tester.pump();
+      expect(reads, ['request', 'receipts']);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(done, isFalse);
+      expect(reads, ['request', 'receipts']);
+      await tester.pump(const Duration(milliseconds: 200));
+      await verification;
+      expect(done, isTrue);
+      expect(reads, ['request', 'receipts', 'clock']);
+      // Fake matched I/O: sequential=600+400ms, parallel=max(600,400)=600ms.
+    },
+  );
+
   test(
     'image and audio preparation overlap and both must finish before ready',
     () async {
@@ -459,11 +560,15 @@ class _Devices implements DevicePairingRepository {
 
 class _Preparation implements DisplayPreparationRepository {
   DisplayPreparation? value;
+  Future<DisplayPreparation?> Function()? readRequest;
+  Future<Map<String, DisplayPreparationReceipt>> Function()? readReceipts;
   Map<String, DisplayPreparationReceipt> acks = {};
   @override
-  Future<DisplayPreparation?> current() async => value;
+  Future<DisplayPreparation?> current() async =>
+      readRequest == null ? value : await readRequest!();
   @override
-  Future<Map<String, DisplayPreparationReceipt>> receipts() async => acks;
+  Future<Map<String, DisplayPreparationReceipt>> receipts() async =>
+      readReceipts == null ? acks : await readReceipts!();
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

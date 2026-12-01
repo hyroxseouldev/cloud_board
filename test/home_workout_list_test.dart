@@ -1,3 +1,20 @@
+import 'support/home_thumbnail_pump.dart';
+
+import 'package:cloud_board/src/app/feature/workouts/presentation/views/workout_search_screen.dart';
+import 'package:cloud_board/src/app/feature/entitlement/data/models/store_entitlement_model.dart';
+import 'package:cloud_board/src/app/feature/entitlement/domain/plan_usage.dart';
+import 'package:cloud_board/src/app/feature/entitlement/presentation/controllers/entitlement_controller.dart';
+import 'package:cloud_board/src/app/feature/entitlement/presentation/controllers/plan_usage_controller.dart';
+
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+
+import 'package:image/image.dart' as img;
+import 'package:cloud_board/src/app/feature/workouts/presentation/services/home_thumbnail_loader.dart';
+import 'package:shadcn_ui/shadcn_ui.dart' as shadcn;
+import 'package:cloud_board/src/app/feature/workouts/presentation/widgets/home_workout_thumbnail.dart';
+import 'package:cloud_board/src/app/feature/workouts/presentation/widgets/workout_image.dart';
 import 'package:cloud_board/src/app/feature/entitlement/presentation/widgets/plan_usage_notice.dart';
 
 import 'support/ui_layout_evidence.dart';
@@ -31,6 +48,155 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
+  for (final scene in [
+    (name: 'home-390', size: const Size(390, 844), scale: 1.0),
+    (name: 'home-320', size: const Size(320, 568), scale: 1.0),
+    (name: 'home-320-large', size: const Size(320, 568), scale: 2.0),
+  ]) {
+    testWidgets('home layout evidence ${scene.name}', (tester) async {
+      await loadLayoutFonts(tester);
+      await tester.runAsync(
+        () =>
+            (FontLoader('packages/lucide_icons_flutter/Lucide')..addFont(
+                  rootBundle.load(
+                    'packages/lucide_icons_flutter/assets/lucide.ttf',
+                  ),
+                ))
+                .load(),
+      );
+      await _mount(
+        tester,
+        _CatalogRepository(_homeEvidenceCatalog()),
+        size: scene.size,
+        textScale: scene.scale,
+        folders: ['Stationd'],
+      );
+      await captureLayout(
+        tester,
+        find.byKey(const ValueKey('layout-evidence')),
+        scene.name,
+      );
+      if (scene.scale > 1) {
+        await tester.drag(
+          find.byKey(const ValueKey('workout-scroll')),
+          const Offset(0, -550),
+        );
+        await pumpHomeThumbnails(tester);
+        await captureLayout(
+          tester,
+          find.byKey(const ValueKey('layout-evidence')),
+          '${scene.name}-scrolled',
+        );
+      }
+      expect(tester.takeException(), isNull);
+    }, skip: layoutEvidenceDirectory.isEmpty);
+  }
+
+  testWidgets(
+    'home thumbnail requests are visible-only, deduplicated and never load workout details',
+    (tester) async {
+      final requests = <String>[];
+      final cache = HomeThumbnailCache((source, {workoutId, updatedAt}) async {
+        requests.add(source);
+        return _homeEvidenceBytes();
+      });
+      addTearDown(cache.dispose);
+      final items = _catalog(40)
+          .asMap()
+          .entries
+          .map(
+            (entry) => entry.value.copyWith(
+              modules: [
+                WorkoutModule.empty('slide')
+                    .copyWith(imageSource: 'fixture-${entry.key}'),
+              ],
+            ),
+          )
+          .toList();
+      final repository = _CatalogRepository(items);
+      await _mount(tester, repository, thumbnails: cache);
+      expect(requests.length, inInclusiveRange(1, 5));
+      expect(repository.detailLoads, 0);
+      final firstCount = requests.length;
+      await tester.pump();
+      expect(requests.length, firstCount);
+      await tester.drag(
+        find.byKey(const ValueKey('workout-scroll')),
+        const Offset(0, -450),
+      );
+      await pumpHomeThumbnails(tester);
+      expect(requests.length, greaterThan(firstCount));
+      expect(requests.length, lessThan(15));
+      expect(requests.toSet().length, requests.length);
+      expect(repository.detailLoads, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final width in [390.0, 1200.0]) {
+    testWidgets(
+      'home uses safe thumbnail placeholder for unsupported remote media at $width',
+      (tester) async {
+        final workout = _catalog(1).single.copyWith(
+          modules: [
+            WorkoutModule.empty('slide').copyWith(
+              imageSource: 'https://example.invalid/private-class-media.png',
+            ),
+          ],
+        );
+        await _mount(
+          tester,
+          _CatalogRepository([workout]),
+          size: Size(width, 844),
+        );
+        expect(find.byType(HomeWorkoutThumbnail), findsOneWidget);
+        expect(find.byType(WorkoutImage), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('workout-scroll')),
+            matching: find.byType(Image),
+          ),
+          findsNothing,
+        );
+        expect(find.textContaining('1개 슬라이드'), findsOneWidget);
+        expect(
+          tester
+              .widget<shadcn.ShadButton>(
+                find.descendant(
+                  of: find.byTooltip('재생'),
+                  matching: find.byType(shadcn.ShadButton),
+                ),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        await tester.tap(find.byTooltip('워크아웃 메뉴'));
+        await tester.pumpAndSettle();
+        for (final label in ['편집', '복사', '삭제']) {
+          expect(find.text(label), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('shadcn stays within home and preserves Material navigator', (
+    tester,
+  ) async {
+    await _mount(tester, _CatalogRepository(_catalog(1)));
+    final homeContext = tester.element(find.byType(WorkoutListScreen));
+    final createContext = tester.element(
+      find.byKey(const ValueKey('create-workout')),
+    );
+    expect(shadcn.ShadTheme.maybeOf(homeContext), isNull);
+    expect(shadcn.ShadTheme.maybeOf(createContext), isNotNull);
+    expect(Theme.of(createContext), same(Theme.of(homeContext)));
+    expect(Navigator.of(createContext), same(Navigator.of(homeContext)));
+    expect(find.byType(shadcn.ShadCard), findsOneWidget);
+    expect(find.byType(HomeWorkoutThumbnail), findsOneWidget);
+    expect(find.byType(shadcn.ShadSelect<String>), findsOneWidget);
+  });
+
   testWidgets('STA-190 evidence class search', (tester) async {
     await loadLayoutFonts(tester);
     await _mount(
@@ -92,13 +258,19 @@ void main() {
             bottom: scene.size.height < 540 ? 150 : 300,
           );
           await tester.pumpAndSettle();
-          expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+          expect(
+            tester.widget<shadcn.ShadInput>(search).focusNode!.hasFocus,
+            isTrue,
+          );
           noUsage();
           tester.view.resetViewInsets();
           await tester.tap(find.byTooltip('검색 지우기'));
           await tester.pumpAndSettle();
-          expect(tester.widget<TextField>(search).controller!.text, isEmpty);
-          await tester.tap(find.byTooltip('검색 닫기'));
+          expect(
+            tester.widget<shadcn.ShadInput>(search).controller!.text,
+            isEmpty,
+          );
+          await tester.tap(find.byTooltip('뒤로'));
           await tester.pumpAndSettle();
           noUsage();
         } finally {
@@ -132,9 +304,10 @@ void main() {
     'v5 home keeps row actions accessible and the create action singular',
     (tester) async {
       await _mount(tester, _CatalogRepository(_catalog(1)));
-      expect(find.text('수업 만들기'), findsOneWidget);
+      expect(find.text('수업 만들기'), findsNothing);
+      expect(find.byTooltip('수업 만들기'), findsOneWidget);
       expect(find.text('내 수업 1개'), findsOneWidget);
-      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.byType(FloatingActionButton), findsOneWidget);
       for (final control in [
         find.byKey(const ValueKey('create-workout')),
         find.byTooltip('재생'),
@@ -169,7 +342,7 @@ void main() {
       expect(repo.loads, 2);
       expect(container.read(workoutControllerProvider).requireValue.length, 48);
       await _openSearch(tester);
-      await tester.enterText(find.byType(TextField), '수업 60');
+      await tester.enterText(find.byType(shadcn.ShadInput), '수업 60');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
@@ -254,7 +427,14 @@ void main() {
       'paged browsing restores search, resets filters, clamps deleted pages and refreshes at $size',
       (tester) async {
         final repository = _CatalogRepository(_catalog(25));
-        final container = await _mount(tester, repository, size: size);
+        final container = await _mount(
+          tester,
+          repository,
+          size: size,
+          layout: size.width < 600
+              ? HomeWorkoutLayout.list
+              : HomeWorkoutLayout.grid,
+        );
         container
             .read(workoutListModeControllerProvider.notifier)
             .select(WorkoutListMode.paged);
@@ -275,11 +455,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(_title('수업 13').hitTestable(), findsOneWidget);
         await _openSearch(tester);
-        await tester.enterText(find.byType(TextField), '수업 25');
+        await tester.enterText(find.byType(shadcn.ShadInput), '수업 25');
         await tester.pumpAndSettle();
         expect(find.text('1 / 1'), findsOneWidget);
         expect(_title('수업 25'), findsOneWidget);
-        await tester.tap(find.byTooltip('검색 닫기'));
+        await tester.tap(find.byTooltip('뒤로'));
         await tester.pumpAndSettle();
         expect(find.text('2 / 3'), findsOneWidget);
         expect(_title('수업 13').hitTestable(), findsOneWidget);
@@ -315,13 +495,55 @@ void main() {
         await refresh;
         expect(find.text('2 / 2'), findsOneWidget);
         expect(repository.loads, 2);
-        expect(find.text('Stationd'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(shadcn.ShadSelect<String>),
+            matching: find.text('Stationd'),
+          ),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       },
     );
   }
 
-  testWidgets('header create opens the workout editor and returns to home', (
+  testWidgets('FAB double tap opens once and preserves plan denial', (
+    tester,
+  ) async {
+    var opened = 0;
+    await _mount(
+      tester,
+      _CatalogRepository(_catalog(1)),
+      testCreateRoute: true,
+      onCreate: () => opened++,
+    );
+    final fab = find.byKey(const ValueKey('create-workout'));
+    await tester.tap(fab);
+    await tester.tap(fab);
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _mount(
+      tester,
+      _CatalogRepository(_catalog(1)),
+      testCreateRoute: true,
+      planDenied: true,
+      onCreate: () => opened++,
+    );
+    await tester.tap(fab);
+    await tester.pumpAndSettle();
+    expect(find.text('수업 저장 한도에 도달했어요'), findsOneWidget);
+    expect(opened, 1);
+    await tester.tap(find.text('계속 편집'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('create-workout')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('floating create opens the workout editor and returns to home', (
     tester,
   ) async {
     await _mount(
@@ -330,7 +552,7 @@ void main() {
       testCreateRoute: true,
     );
     expect(find.byTooltip('메뉴'), findsNothing);
-    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.byType(FloatingActionButton), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('create-workout')));
     await tester.pumpAndSettle();
     expect(find.text('워크아웃 만들기 목적지'), findsOneWidget);
@@ -357,12 +579,12 @@ void main() {
     final before = tester.widget<CustomScrollView>(scroll).controller!.offset;
     expect(before, greaterThan(0));
     await _openSearch(tester);
-    await tester.enterText(find.byType(TextField), '수업 01');
+    await tester.enterText(find.byType(shadcn.ShadInput), '수업 01');
     await tester.pumpAndSettle();
     expect(_title('수업 01'), findsOneWidget);
-    await tester.tap(find.byTooltip('검색 닫기'));
+    await tester.tap(find.byTooltip('뒤로'));
     await tester.pumpAndSettle();
-    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(shadcn.ShadInput), findsNothing);
     expect(
       tester.widget<CustomScrollView>(scroll).controller!.offset,
       closeTo(before, 1),
@@ -370,51 +592,41 @@ void main() {
     expect(_title('수업 13').hitTestable(), findsOneWidget);
     await tester.drag(scroll, const Offset(0, 2000));
     await tester.pumpAndSettle();
-    expect(find.text('Stationd'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(shadcn.ShadSelect<String>),
+        matching: find.text('Stationd'),
+      ),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('cards retain bounds and thumbnail ratio as the window resizes', (
-    tester,
-  ) async {
-    for (final (width, columns) in [
-      (320.0, 1),
-      (390.0, 1),
-      (640.0, 1),
-      (768.0, 1),
-      (834.0, 1),
-      (960.0, 1),
-      (1600.0, 1),
-    ]) {
-      await _mount(
-        tester,
-        _CatalogRepository(_catalog(1)),
-        size: Size(width, 1000),
-        textScale: 2,
-      );
-      if (width >= 600) {
-        final grid = tester.widget<SliverGrid>(
-          find.byKey(const ValueKey('workout-grid')),
+  testWidgets(
+    'list tiles ignore legacy grid and retain thumbnail ratio as the window resizes',
+    (tester) async {
+      for (final width in [320.0, 390.0, 640.0, 768.0, 834.0, 960.0, 1600.0]) {
+        await _mount(
+          tester,
+          _CatalogRepository(_catalog(1)),
+          size: Size(width, 1000),
+          textScale: 2,
+          layout: HomeWorkoutLayout.grid,
         );
-        expect(
-          (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
-              .crossAxisCount,
-          columns,
-        );
-      } else {
         expect(find.byKey(const ValueKey('workout-list')), findsOneWidget);
+        expect(find.byKey(const ValueKey('workout-grid')), findsNothing);
+        final thumbnail = tester.getSize(
+          find.byKey(const ValueKey('workout-thumbnail-w1')),
+        );
+        expect(thumbnail.width, lessThan(width));
+        expect(thumbnail.width / thumbnail.height, closeTo(16 / 9, .001));
+        await tester.ensureVisible(find.byTooltip('재생'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('재생').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
       }
-      final thumbnail = tester.getSize(
-        find.byKey(const ValueKey('workout-thumbnail-w1')),
-      );
-      expect(thumbnail.width, lessThanOrEqualTo(72));
-      expect(thumbnail.width / thumbnail.height, closeTo(1, .001));
-      await tester.ensureVisible(find.byTooltip('재생'));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('재생').hitTestable(), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    }
-  });
+    },
+  );
 
   testWidgets('class commands do not flash a page overlay or reset browsing', (
     tester,
@@ -422,7 +634,7 @@ void main() {
     final commands = _Commands();
     await _mount(tester, _CatalogRepository(_catalog(25)), commands: commands);
     await _openSearch(tester);
-    await tester.enterText(find.byType(TextField), '수업');
+    await tester.enterText(find.byType(shadcn.ShadInput), '수업');
     await tester.drag(
       find.byKey(const ValueKey('workout-scroll')),
       const Offset(0, -300),
@@ -439,15 +651,21 @@ void main() {
       await tester.pump();
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(
-        find.byWidgetPredicate(
-          (widget) => widget is AbsorbPointer && widget.absorbing,
+        find.ancestor(
+          of: grid,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is AbsorbPointer && widget.absorbing,
+          ),
         ),
         findsNothing,
       );
       expect(tester.element(grid), same(gridElement));
       expect(tester.widget<CustomScrollView>(grid).controller!.offset, before);
       expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        tester
+            .widget<shadcn.ShadInput>(find.byType(shadcn.ShadInput))
+            .controller!
+            .text,
         '수업',
       );
       commands.setStatus(result);
@@ -504,17 +722,23 @@ void main() {
     },
   );
 
-  for (final (size, columns) in [
-    (const Size(390, 844), 1),
-    (const Size(834, 1194), 1),
-    (const Size(1194, 834), 2),
+  for (final size in [
+    const Size(390, 844),
+    const Size(834, 1194),
+    const Size(1194, 834),
   ]) {
     testWidgets(
       'continuous lazy scrolling reaches every item and retains filters at $size',
       (tester) async {
         final repository = _CatalogRepository(_catalog(60));
-        final container = await _mount(tester, repository, size: size);
-        final mobile = size.width < 600;
+        final container = await _mount(
+          tester,
+          repository,
+          size: size,
+          layout: size.width < 600
+              ? HomeWorkoutLayout.list
+              : HomeWorkoutLayout.grid,
+        );
         expect(find.byTooltip('다음 페이지'), findsNothing);
         expect(
           find.byKey(const ValueKey('workout-page-indicator')),
@@ -524,16 +748,8 @@ void main() {
           _title('수업 60'),
           findsNothing,
         ); // Offscreen rows are not built eagerly.
-        if (!mobile) {
-          final grid = tester.widget<SliverGrid>(
-            find.byKey(const ValueKey('workout-grid')),
-          );
-          expect(
-            (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
-                .crossAxisCount,
-            columns,
-          );
-        }
+        expect(find.byKey(const ValueKey('workout-list')), findsOneWidget);
+        expect(find.byKey(const ValueKey('workout-grid')), findsNothing);
         await tester.scrollUntilVisible(
           _title('수업 60'),
           600,
@@ -542,12 +758,12 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(_title('수업 60').hitTestable(), findsOneWidget);
-        expect(find.byType(FloatingActionButton), findsNothing);
+        expect(find.byType(FloatingActionButton), findsOneWidget);
         container.read(workoutControllerProvider.notifier).remove('w60');
         await tester.pumpAndSettle();
         expect(_title('수업 60'), findsNothing);
         await _openSearch(tester);
-        await tester.enterText(find.byType(TextField), '수업 59');
+        await tester.enterText(find.byType(shadcn.ShadInput), '수업 59');
         await tester.pumpAndSettle();
         expect(_title('수업 59').hitTestable(), findsOneWidget);
         expect(find.text('내 수업 1개'), findsOneWidget);
@@ -555,7 +771,7 @@ void main() {
         await tester.pumpAndSettle();
         await _folder(tester, 'Stationd');
         expect(find.text('내 수업 13개'), findsOneWidget);
-        await tester.enterText(find.byType(TextField), '수업 59');
+        await tester.enterText(find.byType(shadcn.ShadInput), '수업 59');
         await tester.pumpAndSettle();
         expect(find.text('검색 결과가 없습니다.'), findsOneWidget);
         await tester.tap(find.byTooltip('검색 지우기'));
@@ -579,7 +795,7 @@ void main() {
       final container = await _mount(tester, repository);
       await _folder(tester, 'Stationd');
       await _openSearch(tester);
-      await tester.enterText(find.byType(TextField), '수업');
+      await tester.enterText(find.byType(shadcn.ShadInput), '수업');
       await tester.pumpAndSettle();
       final scroll = find.byKey(const ValueKey('workout-scroll'));
       await tester.drag(scroll, const Offset(0, -300));
@@ -609,7 +825,10 @@ void main() {
       await duplicate;
       await tester.pumpAndSettle();
       expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        tester
+            .widget<shadcn.ShadInput>(find.byType(shadcn.ShadInput))
+            .controller!
+            .text,
         '수업',
       );
       expect(
@@ -662,7 +881,7 @@ void main() {
         await _mount(tester, repository);
         if (!emptyCatalog) {
           await _openSearch(tester);
-          await tester.enterText(find.byType(TextField), '없는 수업');
+          await tester.enterText(find.byType(shadcn.ShadInput), '없는 수업');
           await tester.pumpAndSettle();
         }
         await tester.drag(
@@ -671,7 +890,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(repository.loads, 2);
-        expect(find.byType(FloatingActionButton), findsNothing);
+        expect(
+          find.byType(FloatingActionButton),
+          emptyCatalog ? findsOneWidget : findsNothing,
+        );
         expect(tester.takeException(), isNull);
       },
     );
@@ -714,9 +936,9 @@ Future<void> _folder(WidgetTester tester, String name) async {
   await tester.tap(find.byTooltip('폴더 선택'));
   await tester.pumpAndSettle();
   await tester.tap(
-    find.ancestor(
-      of: find.text(name).last,
-      matching: find.byType(CheckedPopupMenuItem<String>),
+    find.descendant(
+      of: find.byType(shadcn.ShadOption<String>),
+      matching: find.text(name),
     ),
   );
   await tester.pumpAndSettle();
@@ -732,26 +954,60 @@ Future<ProviderContainer> _mount(
   bool? showModeSelector,
   double textScale = 1,
   List<String> folders = const [],
+  HomeThumbnailCache? thumbnails,
+  bool planDenied = false,
+  VoidCallback? onCreate,
+  HomeWorkoutLayout layout = HomeWorkoutLayout.list,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final router = testCreateRoute
-      ? GoRouter(
-          routes: [
-            GoRoute(path: '/', builder: (_, _) => const WorkoutListScreen()),
-            GoRoute(
-              path: '/editor/new',
-              builder: (_, _) => const Scaffold(body: Text('워크아웃 만들기 목적지')),
-            ),
-          ],
-        )
-      : null;
-  if (router != null) addTearDown(router.dispose);
+  final router = GoRouter(
+    routes: [
+      GoRoute(path: '/', builder: (_, _) => const WorkoutListScreen()),
+      GoRoute(path: '/search', builder: (_, _) => const WorkoutSearchScreen()),
+      GoRoute(
+        path: '/editor/new',
+        builder: (_, _) {
+          onCreate?.call();
+          return const Scaffold(body: Text('워크아웃 만들기 목적지'));
+        },
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        homeWorkoutLayoutProvider.overrideWith(() => _FixtureLayout(layout)),
+        if (planDenied) ...[
+          planAccessProvider.overrideWith(
+            (_) => Stream.value(
+              StoreEntitlementModel.fromJson({
+                'policyVersion': 'plan-entitlements-v2',
+                'status': 'trialing',
+                'plan': 'free',
+                'validUntilMs': 32503647600000,
+                'maxWorkouts': 7,
+                'workoutsUnlimited': false,
+                'maxSavedSlides': 3,
+                'savedSlidesUnlimited': false,
+              }).toEntity('u', true, 1000),
+            ),
+          ),
+          planUsageProvider.overrideWith(
+            (_) => Stream.value(
+              const PlanUsage(
+                workoutCount: 7,
+                savedSlideCount: 0,
+                serverConfirmed: true,
+              ),
+            ),
+          ),
+        ],
+        if (thumbnails != null)
+          homeThumbnailCacheProvider('u').overrideWithValue(thumbnails),
         libraryFoldersProvider.overrideWith((ref) => Stream.value(folders)),
         if (showModeSelector != null)
           workoutListModeSelectorEnabledProvider.overrideWithValue(
@@ -777,26 +1033,32 @@ Future<ProviderContainer> _mount(
           (ref) async => LoadWorkouts(repository),
         ),
       ],
-      child: router == null
-          ? MaterialApp(
-              theme: XonTheme.light,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(textScaler: TextScaler.linear(textScale)),
-                child: RepaintBoundary(
-                  key: const ValueKey('layout-evidence'),
-                  child: XonTheme.responsiveBuilder(context, child),
-                ),
-              ),
-              home: const WorkoutListScreen(),
-            )
-          : MaterialApp.router(theme: XonTheme.light, routerConfig: router),
+      child: MaterialApp.router(
+        theme: XonTheme.light,
+        routerConfig: router,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: RepaintBoundary(
+            key: const ValueKey('layout-evidence'),
+            child: XonTheme.responsiveBuilder(context, child),
+          ),
+        ),
+      ),
     ),
   );
-  await tester.pumpAndSettle();
-  return ProviderScope.containerOf(
+  await pumpHomeThumbnails(tester);
+  final container = ProviderScope.containerOf(
     tester.element(find.byType(WorkoutListScreen)),
   );
+  if (planDenied) {
+    final access = container.listen(planAccessProvider, (_, _) {});
+    final usage = container.listen(planUsageProvider, (_, _) {});
+    addTearDown(access.close);
+    addTearDown(usage.close);
+    await tester.pumpAndSettle();
+  }
+  return container;
 }
 
 List<Workout> _catalog(int count) => List.generate(
@@ -819,12 +1081,15 @@ class _CatalogRepository implements WorkoutRepository {
   Completer<void>? gate;
   bool fail = false;
   int loads = 0;
+  int detailLoads = 0;
   @override
   Stream<List<WorkoutSummary>> watchSummaries({bool requireServer = false}) =>
       watch().map((items) => items.map(summarizeWorkout).toList());
   @override
-  Future<Workout?> loadOne(String id) async =>
-      (server ?? cached).where((w) => w.id == id).firstOrNull;
+  Future<Workout?> loadOne(String id) async {
+    detailLoads++;
+    return (server ?? cached).where((w) => w.id == id).firstOrNull;
+  }
 
   @override
   Stream<List<Workout>> watch() async* {
@@ -863,7 +1128,7 @@ class _PagedCatalogRepository extends _CatalogRepository
 }
 
 Future<void> _openSearch(WidgetTester tester) async {
-  if (find.byType(TextField).evaluate().isEmpty) {
+  if (find.byType(shadcn.ShadInput).evaluate().isEmpty) {
     await tester.tap(find.byTooltip('검색'));
     await tester.pumpAndSettle();
   }
@@ -871,3 +1136,51 @@ Future<void> _openSearch(WidgetTester tester) async {
 
 Finder _title(String text) =>
     find.byWidgetPredicate((widget) => widget is Text && widget.data == text);
+
+Uint8List _homeEvidenceBytes() {
+  final picture = img.Image(width: 192, height: 108)
+    ..clear(img.ColorRgb8(42, 77, 65));
+  img.fillRect(
+    picture,
+    x1: 130,
+    y1: 0,
+    x2: 191,
+    y2: 107,
+    color: img.ColorRgb8(160, 184, 148),
+  );
+  img.drawString(
+    picture,
+    'MOVE',
+    font: img.arial24,
+    x: 12,
+    y: 30,
+    color: img.ColorRgb8(255, 253, 248),
+  );
+  return img.encodePng(picture);
+}
+
+List<Workout> _homeEvidenceCatalog() => _catalog(6)
+    .asMap()
+    .entries
+    .map(
+      (entry) => entry.value.copyWith(
+        name: ['HYROX 기초 체력', '토요일 팀 워크아웃', '함께하는 서킷'][entry.key % 3],
+        modules: [
+          WorkoutModule.empty('slide').copyWith(
+            workSeconds: 900,
+            sets: 1,
+            imageSource: entry.key == 1
+                ? ''
+                : 'data:image/png;base64,${base64Encode(_homeEvidenceBytes())}',
+          ),
+        ],
+      ),
+    )
+    .toList();
+
+class _FixtureLayout extends HomeWorkoutLayoutController {
+  _FixtureLayout(this.initial);
+  final HomeWorkoutLayout initial;
+  @override
+  HomeWorkoutLayout build() => initial;
+}

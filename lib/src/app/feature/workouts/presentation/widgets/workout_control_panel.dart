@@ -30,7 +30,6 @@ class WorkoutControlPanel extends HookWidget {
     this.progress,
     this.message,
     this.onMinimize,
-    this.onFinishTimer,
     this.timerResult,
     this.timerFinished = false,
     this.locked = false,
@@ -46,7 +45,7 @@ class WorkoutControlPanel extends HookWidget {
   final Widget timeline;
   final Widget? progress;
   final String? message;
-  final VoidCallback? onMinimize, onFinishTimer;
+  final VoidCallback? onMinimize;
   final String? timerResult;
   final bool timerFinished;
   final bool locked;
@@ -257,13 +256,6 @@ class WorkoutControlPanel extends HookWidget {
                                   ),
                                 ],
                               ),
-                              if (onFinishTimer != null)
-                                FilledButton.icon(
-                                  key: const ValueKey('finish-for-time'),
-                                  onPressed: disabled ? null : onFinishTimer,
-                                  icon: const Icon(Icons.check),
-                                  label: const Text('운동 완료'),
-                                ),
                               if (timerResult != null)
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
@@ -364,13 +356,13 @@ class WorkoutControlPanel extends HookWidget {
                     },
                   ),
                 ),
-                const Padding(
-                  key: ValueKey('control-tips'),
-                  padding: EdgeInsets.fromLTRB(20, 8, 20, 12),
+                Padding(
+                  key: const ValueKey('control-tips'),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                   child: Text(
                     '막대 터치·드래그: 구간 이동\n이미지 좌우 스와이프: 이전/다음 슬라이드 시작으로 이동',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 12,
                       height: 1.5,
                       color: AppColors.muted,

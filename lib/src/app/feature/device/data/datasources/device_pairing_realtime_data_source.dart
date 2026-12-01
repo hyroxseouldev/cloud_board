@@ -548,7 +548,8 @@ class DevicePairingRealtimeDataSource {
             'lastSeenAtMs': ServerValue.timestamp,
             'onlineSinceMs': ServerValue.timestamp,
             'playbackProtocol': 5,
-            'preparationProtocol': anonymous ? 1 : 0,
+            'imageUsageProtocol': 1, 'mediaLeaseProtocol': 1, 'classAdmissionProtocol': 1,
+            'preparationProtocol': anonymous ? 2 : 0,
             ...installation,
           });
         }, applyLocally: false);
@@ -696,6 +697,7 @@ class DevicePairingRealtimeDataSource {
         'devices/$deviceId/online': false,
         'devices/$deviceId/lastSeenAtMs': ServerValue.timestamp,
         'devices/$deviceId/playbackProtocol': 5,
+        'devices/$deviceId/imageUsageProtocol': 1, 'devices/$deviceId/mediaLeaseProtocol': 1, 'devices/$deviceId/classAdmissionProtocol': 1,
       };
       if (!previousDevice.exists) {
         updates['devices/$deviceId/displayState'] = 'auto';
@@ -956,6 +958,7 @@ DisplayDevice decodeDisplayDevice(String deviceId, Map value) {
     appPlatform: (item['appPlatform'] as String?) ?? '',
     playbackProtocol: (item['playbackProtocol'] as num?)?.toInt() ?? 1,
     preparationProtocol: (item['preparationProtocol'] as num?)?.toInt() ?? 0,
+    imageUsageProtocol: (item['imageUsageProtocol'] as num?)?.toInt() ?? 0,
     lastSeenAtMs:
         ((usesScopedPresence ? presence['lastSeenAtMs'] : item['lastSeenAtMs'])
                 as num?)

@@ -634,6 +634,74 @@
           }
         }
       ]
+    },
+    {
+      "client": "2.1.0-release-f9edab461a14",
+      "sourceCommit": "f9edab461a148e68c995c1d97d160226bf1334c2",
+      "platforms": [
+        "ios",
+        "android",
+        "tv",
+        "web"
+      ],
+      "schemas": [
+        "legacy",
+        "contentOnly"
+      ],
+      "file": "functions/test/fixtures/workout-save/2.1.0-release-f9edab461a14.json",
+      "sha256": "5c4d249cd490e8a5a92d739e1a6c387bbcdfc0d850d29c8d3afc59ea951c0fb8",
+      "appContract": {
+        "file": "functions/test/fixtures/app-contracts/2.1.0-release-f9edab461a14.json",
+        "sha256": "35740783d23c6a560e1d10fb4b6a6bd93ac584d12c82e9f70e23ce2414233ee5"
+      },
+      "releases": [
+        {
+          "platform": "ios",
+          "version": "2.1.0",
+          "build": "564",
+          "channel": "testflight",
+          "workflowRunId": "41636602556",
+          "artifactSha256": "d88729da09c08c82cd4d70d7ecf22b972ee69ab084a27e22438e3bae6a2a6d7a",
+          "sourceReceiptArtifact": {
+            "id": "13232495255",
+            "name": "mobile-source-41636602556-1",
+            "sha256": "7bd46f323c1233f198318bae35a7ddb3da277e2640fe3fcfcd9def1c49afa885"
+          }
+        },
+        {
+          "platform": "android",
+          "version": "2.1.0",
+          "build": "80",
+          "channel": "internal",
+          "workflowRunId": "41636607212",
+          "artifactSha256": "250d368bc5038aa3ccafbb94ea243acad772d9c9a6bd63df41bbb195adeeb173",
+          "sourceReceiptArtifact": {
+            "id": "13230903164",
+            "name": "mobile-source-41636607212-1",
+            "sha256": "78153f310d70db4484e5d465ecd64ecdb79945b1525b46378135870908c6646a"
+          }
+        },
+        {
+          "platform": "tv",
+          "version": "2.1.0",
+          "build": "80",
+          "channel": "internal",
+          "workflowRunId": "41636607212",
+          "artifactSha256": "250d368bc5038aa3ccafbb94ea243acad772d9c9a6bd63df41bbb195adeeb173",
+          "sourceReceiptArtifact": {
+            "id": "13230903164",
+            "name": "mobile-source-41636607212-1",
+            "sha256": "78153f310d70db4484e5d465ecd64ecdb79945b1525b46378135870908c6646a"
+          }
+        },
+        {
+          "platform": "web",
+          "version": "2.1.0",
+          "build": "258.1",
+          "channel": "production",
+          "workflowRunId": "41635107038"
+        }
+      ]
     }
   ]
 }
