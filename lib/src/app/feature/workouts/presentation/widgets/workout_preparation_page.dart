@@ -13,6 +13,7 @@ import 'package:cloud_board/src/app/feature/playback/domain/playback_position.da
 import 'dart:async';
 
 import 'package:cloud_board/src/app/core/theme/app_colors.dart';
+import 'package:cloud_board/src/app/core/services/firebase_account_scope.dart';
 import 'package:cloud_board/src/app/core/diagnostics/diagnostics_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -106,9 +107,16 @@ class WorkoutPreparationPage extends HookConsumerWidget {
 
 // Catch synchronous account/provider failures inside the provider boundary:
 // a Widget try/catch cannot handle a later ref.watch error notification.
-final _preflightScopeProvider =
-    Provider.autoDispose<AsyncValue<(Object, DisplayPreparationState)>>((ref) {
+final _preflightScopeProvider = Provider.autoDispose
+    .family<AsyncValue<(Object, DisplayPreparationState)>, String>((
+      ref,
+      ownerId,
+    ) {
       try {
+        final owner = ref.watch(accountOwnerIdProvider);
+        if (owner.isLoading || owner.hasError || owner.value != ownerId) {
+          throw StateError('이 수업의 매장 계정을 확인해 주세요.');
+        }
         final scope = ref.watch(imageUsageSourceProvider);
         return AsyncData((
           scope,
@@ -125,7 +133,7 @@ class _PreparedWorkoutPreparationPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scope = ref.watch(_preflightScopeProvider);
+    final scope = ref.watch(_preflightScopeProvider(workout.ownerId));
     final ready = scope.value;
     if (ready != null) {
       return _WorkoutReadinessPage(
@@ -201,7 +209,7 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
     final eligibleIds = eligibleDevices.map((device) => device.id).toSet();
     // Extend the prepared cohort when registration or capabilities arrive.
     // A heartbeat, a rename or a checkbox edit never creates a new request.
-    final cohort = useState<List<DisplayDevice>?>(null);
+    final cohort = useRef<List<DisplayDevice>?>(null);
     final savedSelection = ref.watch(
       _tvSelectionsProvider.select(
         (value) => value[(workout.ownerId, workout.id)],
@@ -210,8 +218,7 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
     void choose(Set<String> ids) =>
         ref.read(_tvSelectionsProvider.notifier).choose(workout, ids);
     final retry = useState(0);
-    useEffect(() {
-      if (deviceState.isLoading || deviceState.hasError) return null;
+    if (!deviceState.isLoading && !deviceState.hasError) {
       final previous = cohort.value;
       final known = {
         for (final d in previous ?? const <DisplayDevice>[])
@@ -221,24 +228,19 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
             d.imageUsageProtocol,
           ),
       };
-      if (previous != null &&
-          eligibleDevices.every(
+      if (previous == null ||
+          eligibleDevices.any(
             (d) =>
-                known[d.id] ==
+                known[d.id] !=
                 (
                   d.playbackProtocol,
                   d.preparationProtocol,
                   d.imageUsageProtocol,
                 ),
-          ))
-        return null;
-      var cancelled = false;
-      Future.microtask(() {
-        if (cancelled || !context.mounted) return;
+          )) {
         cohort.value = List.unmodifiable(eligibleDevices);
-      });
-      return () => cancelled = true;
-    }, [cohort.value, deviceState]);
+      }
+    }
     final requestedTargets =
         cohort.value?.map((device) => device.id).toList() ?? const <String>[];
     final incompatible = preparation.incompatibleDeviceIds;

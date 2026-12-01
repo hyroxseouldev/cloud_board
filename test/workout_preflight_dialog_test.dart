@@ -245,12 +245,27 @@ void main() {
       expect(find.text('재생 TV · 0대 선택'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('preparation-back')));
       await tester.pumpAndSettle();
-      unawaited(showWorkoutPreflight(
-        tester.element(find.text('준비 열기')),
-        workout.copyWith(id: 'next-workout'),
-      ));
+      unawaited(
+        showWorkoutPreflight(
+          tester.element(find.text('준비 열기')),
+          workout.copyWith(id: 'next-workout'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('재생 TV · 3대 선택'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('preparation-back')));
+      await tester.pumpAndSettle();
+      final requests = fixture.repository.requests;
+      unawaited(
+        showWorkoutPreflight(
+          tester.element(find.text('준비 열기')),
+          workout.copyWith(ownerId: 'another-center'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('계정 연결을 확인해 주세요'), findsOneWidget);
+      expect(enabled(tester), isFalse);
+      expect(fixture.repository.requests, requests);
     },
   );
 
@@ -511,7 +526,10 @@ void main() {
           await tester.pumpAndSettle();
           // The pushed search route remains above the home navigation dock.
           expect(find.byType(MainNavigationDock), findsNothing);
-          expect(find.byType(MainNavigationDock, skipOffstage: false), findsOneWidget);
+          expect(
+            find.byType(MainNavigationDock, skipOffstage: false),
+            findsOneWidget,
+          );
           expect(
             tester.element(find.byKey(const ValueKey('workout-scroll'))),
             same(list),
@@ -524,7 +542,7 @@ void main() {
             'HYROX',
           );
           expect(scroll.offset, offset);
-          await tester.pageBack();
+          await tester.tap(find.byTooltip('뒤로'));
           await tester.pumpAndSettle();
           expect(
             shadcn.ShadTheme.maybeOf(
