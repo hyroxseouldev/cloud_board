@@ -63,6 +63,8 @@ void main() {
       'paired': true,
       'pairingCode': '123456',
       'displayUid': user.uid,
+      'appVersion': '2.1.0',
+      'appBuild': '80',
       'preparationHealth': {
         'stage': 'heartbeat',
         'code': 'aborted',
@@ -122,6 +124,12 @@ void main() {
       ((await device.get()).value as Map)['heartbeatPolicy'],
       containsPair('heartbeatIntervalSeconds', 60),
     );
+    const version = String.fromEnvironment('APP_BUILD_NAME');
+    const build = String.fromEnvironment('APP_BUILD_NUMBER');
+    if (version.isNotEmpty && build.isNotEmpty) {
+      final registered = decodeDisplayDevice('tv', (await device.get()).value as Map);
+      expect(registered.lastReportedVersion, '마지막 확인 · web $version+$build');
+    }
 
     // Reproduce the original conflict with the real SDK, using the old set path.
     await database.goOffline();

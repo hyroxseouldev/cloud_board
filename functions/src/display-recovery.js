@@ -147,6 +147,24 @@ function storeOperation(root, ownerId, deviceId, operation) {
   operationArchive(root, ownerId, deviceId)[operation.operationId] = {...operation};
 }
 
+// The published registration is also read by installed controllers. Update
+// its version independently of presence, playback readiness and media ACKs.
+export function tvInstallationPatch(device, data, displayUid, observedAtMs) {
+  if (!device || device.id !== data.deviceId || device.paired !== true ||
+      !displayUid || device.displayUid !== displayUid ||
+      !Number.isSafeInteger(observedAtMs) || observedAtMs <= 0 ||
+      !/^[0-9][0-9A-Za-z.+_-]{0,63}$/.test(typeof data.appVersion === 'string' ? data.appVersion : '') ||
+      !/^[0-9]{1,32}$/.test(typeof data.appBuild === 'string' ? data.appBuild : '')) return null;
+  if (observedAtMs < Math.max(device.installationReportedAtMs || 0, device.onlineSinceMs || 0)) return null;
+  // A still-open previous socket can continue to heartbeat while the next
+  // TV is verifying. Its clock is not a timestamp for the next connection.
+  if (data.connectionId && data.connectionId === device.currentConnectionId &&
+      observedAtMs < (device.presence?.[data.connectionId]?.lastSeenAtMs || 0)) return null;
+  return {appVersion: data.appVersion, appBuild: data.appBuild,
+    appPlatform: typeof data.appPlatform === 'string' && /^[A-Za-z]{1,20}$/.test(data.appPlatform)
+      ? data.appPlatform : '', installationReportedAtMs: observedAtMs};
+}
+
 function verifyConnection(root, auth, ownerId, deviceId, device, data, now, requestStartedAtMs, result) {
   if (!key(data.connectionId)) fail('invalid_request');
   root.displayConnectionOperations ??= {}; root.displayConnectionOperations[ownerId] ??= {};
@@ -161,6 +179,7 @@ function verifyConnection(root, auth, ownerId, deviceId, device, data, now, requ
   if ((device.connectionVerification?.requestStartedAtMs || 0) > requestStartedAtMs) fail('request_superseded');
   device.connectionVerification = {connectionId: data.connectionId, operationId: data.operationId,
     verifiedAtMs: now, requestStartedAtMs, protocol: 1};
+  if (anonymous(auth)) Object.assign(device, tvInstallationPatch(device, data, auth.uid, requestStartedAtMs));
   operations[data.operationId] = {action: 'verify', actorUid: auth.uid, deviceId,
     connectionId: data.connectionId, result, serverAtMs: now};
   return {root, result};
@@ -248,6 +267,12 @@ function applyDisplayRecovery(root, auth, action, raw, now, {requestStartedAtMs,
     fail('latest_session_changed', '수업 상태가 바뀌었습니다. 최신 상태로 다시 연결해 주세요.');
   }
   const next = {...operation, status: data.status, updatedAtMs: now};
+  // Older TV recovery calls do not identify a socket. Their operation must
+  // still belong to this binding and must not span a newer check-in.
+  const lastConnection = Math.max(device.onlineSinceMs || 0, device.connectionVerification?.requestStartedAtMs || 0);
+  if (operation.requestedAtMs >= lastConnection && requestStartedAtMs >= (device.lastSeenAtMs || 0)) {
+    Object.assign(device, tvInstallationPatch(device, data, auth.uid, requestStartedAtMs));
+  }
   if (data.status === 'received') next.receivedAtMs = now;
   if (data.status === 'succeeded') Object.assign(next, latest, {verifiedAtMs: now, completedAtMs: now});
   if (data.status === 'failed') Object.assign(next, {completedAtMs: now,

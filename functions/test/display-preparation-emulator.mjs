@@ -97,8 +97,11 @@ try {
   const repaired = await verify('prepare-repair');
   assert.equal(repaired.status, 'repaired');
   const repairedDevice = (await get(ref(owner, devicePath))).val();
-  const {connectionVerification, recoveryProtocol, ...preserved} = repairedDevice;
+  const {connectionVerification, recoveryProtocol, installationReportedAtMs, appVersion,
+    appBuild, appPlatform, ...preserved} = repairedDevice;
   assert.deepEqual(preserved, {...beforeRepair, displayUid: 'tv-user'});
+  assert.deepEqual([appVersion, appBuild, appPlatform], ['1.2.0', '220', '']);
+  assert.equal(installationReportedAtMs, connectionVerification.requestStartedAtMs);
   assert.equal(recoveryProtocol, 1);
   assert.equal(connectionVerification.connectionId, 'prepare-repair');
   const [audit] = Object.values((await admin.ref('displayConnectionAudit').get()).val());

@@ -123,7 +123,11 @@ void main() {
       final candidate = fixture.repository.value!;
       expect(candidate.targetDeviceIds, ['tv-0', 'tv-1', 'tv-2']);
       expect(enabled(tester), isFalse);
+      expect(find.text('재생 TV · 3대 선택'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('preparation-device-tv-1')));
+      await tester.pumpAndSettle();
+      expect(enabled(tester), isFalse); // The offline TV is still selected.
+      await tester.tap(find.byKey(const ValueKey('preparation-device-tv-2')));
       await tester.pumpAndSettle();
       expect(enabled(tester), isTrue);
       expect(fixture.repository.requests, 1);
@@ -176,7 +180,7 @@ void main() {
             expect(find.text('수업 구성'), findsOneWidget);
             expect(find.byType(WorkoutSlidePreview), findsNothing);
             expect(find.text('이미지 보기'), findsNothing);
-            expect(enabled(tester), scene != 'error');
+            expect(enabled(tester), scene == 'ready' || scene == 'empty');
             if (scene == 'ready') {
               await tester.ensureVisible(find.text('전체 해제'));
               await tester.tap(find.text('전체 해제'));
@@ -195,6 +199,84 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'late displays default to all in the active zone and manual choices survive a revisit',
+    (tester) async {
+      final fixture = PreparationFixture(count: 0);
+      final incoming = PreparationFixture(scene: 'mixed');
+      addTearDown(incoming.dispose);
+      final otherZone = DisplayDevice(
+        id: 'outside',
+        name: '다른 구역 TV',
+        zoneId: 'other',
+        zoneName: '다른 구역',
+        online: true,
+        lastSeenAtMs: fixture.now,
+        currentSessionId: null,
+        acknowledgedRevision: 0,
+        paired: true,
+      );
+      await mount(tester, fixture);
+      final displays = [...incoming.devices, otherZone];
+      fixture.deviceChanges.add(displays);
+      await tester.pumpAndSettle();
+      expect(find.text('재생 TV · 3대 선택'), findsOneWidget);
+      expect(find.text('다른 구역 TV'), findsNothing);
+      expect(fixture.repository.value!.targetDeviceIds, [
+        'tv-0',
+        'tv-1',
+        'tv-2',
+      ]);
+      expect(enabled(tester), isFalse);
+      await tester.tap(find.text('전체 해제'));
+      await tester.pumpAndSettle();
+      fixture.deviceChanges.add([...displays]);
+      fixture.health.add(fixture.now + 5000);
+      await tester.pumpAndSettle();
+      expect(find.text('재생 TV · 0대 선택'), findsOneWidget);
+      expect(fixture.repository.requests, 1);
+      expect(enabled(tester), isTrue);
+      fixture.devices.addAll(displays);
+      await tester.tap(find.byKey(const ValueKey('preparation-back')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('준비 열기'));
+      await tester.pumpAndSettle();
+      expect(find.text('재생 TV · 0대 선택'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'connection details show the last TV report and do not confirm playback',
+    (tester) async {
+      final fixture = PreparationFixture(count: 0);
+      DisplayDevice report(String version, String build) => DisplayDevice(
+        id: 'tv',
+        name: 'TV',
+        zoneId: 'main',
+        zoneName: '홀',
+        online: false,
+        lastSeenAtMs: 0,
+        currentSessionId: null,
+        acknowledgedRevision: 0,
+        paired: true,
+        appPlatform: 'android',
+        appVersion: version,
+        appBuild: build,
+      );
+      fixture.devices.add(report('2.1.0', '80'));
+      await mount(tester, fixture);
+      await tester.ensureVisible(find.text('연결 정보'));
+      await tester.tap(find.text('연결 정보'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('마지막 확인 · android 2.1.0+80'), findsOneWidget);
+      fixture.deviceChanges.add([report('2.2.1', '101')]);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('마지막 확인 · android 2.2.1+101'), findsOneWidget);
+      expect(enabled(tester), isFalse);
+      expect(fixture.repository.requests, 1);
+    },
+  );
 
   testWidgets(
     'initial failure is safe; explicit retry prepares the cohort once',

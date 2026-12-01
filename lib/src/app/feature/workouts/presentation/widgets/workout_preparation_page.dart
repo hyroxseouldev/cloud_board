@@ -129,7 +129,7 @@ class _PreparedWorkoutPreparationPage extends ConsumerWidget {
     final ready = scope.value;
     if (ready != null) {
       return _WorkoutReadinessPage(
-        key: ObjectKey(ready.$1),
+        key: ValueKey((ready.$1, workout.ownerId, workout.id)),
         workout: workout,
         accountScope: ready.$1,
         preparation: ready.$2,
@@ -152,6 +152,26 @@ class _PreparedWorkoutPreparationPage extends ConsumerWidget {
   }
 }
 
+// Keep only deliberate edits for this signed-in session. Workout documents
+// predate TV selection and have no saved target field.
+class _WorkoutTvSelections
+    extends Notifier<Map<(String, String), Set<String>>> {
+  @override
+  Map<(String, String), Set<String>> build() {
+    ref.watch(imageUsageSourceProvider);
+    return const {};
+  }
+
+  void choose(Workout workout, Set<String> ids) {
+    state = {...state, (workout.ownerId, workout.id): Set.unmodifiable(ids)};
+  }
+}
+
+final _tvSelectionsProvider =
+    NotifierProvider<_WorkoutTvSelections, Map<(String, String), Set<String>>>(
+      _WorkoutTvSelections.new,
+    );
+
 class _WorkoutReadinessPage extends HookConsumerWidget {
   const _WorkoutReadinessPage({
     super.key,
@@ -171,28 +191,51 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
         ref.watch(displayHealthNowProvider).value ??
         DateTime.now().millisecondsSinceEpoch;
     final eligibleDevices = devices
-        .where((item) => item.paired && item.displayState == 'auto')
+        .where(
+          (item) =>
+              item.paired &&
+              item.zoneId == 'main' &&
+              item.displayState == 'auto',
+        )
         .toList();
     final eligibleIds = eligibleDevices.map((device) => device.id).toSet();
-    // The preparation cohort is captured once after the shared health stream
-    // resolves. Selection is independent and never invalidates that request.
+    // Extend the prepared cohort when registration or capabilities arrive.
+    // A heartbeat, a rename or a checkbox edit never creates a new request.
     final cohort = useState<List<DisplayDevice>?>(null);
-    final selectedDeviceIds = useState<Set<String>>({});
+    final savedSelection = ref.watch(
+      _tvSelectionsProvider.select(
+        (value) => value[(workout.ownerId, workout.id)],
+      ),
+    );
+    void choose(Set<String> ids) =>
+        ref.read(_tvSelectionsProvider.notifier).choose(workout, ids);
     final retry = useState(0);
     useEffect(() {
-      if (cohort.value != null ||
-          deviceState.isLoading ||
-          deviceState.hasError) {
+      if (deviceState.isLoading || deviceState.hasError) return null;
+      final previous = cohort.value;
+      final known = {
+        for (final d in previous ?? const <DisplayDevice>[])
+          d.id: (
+            d.playbackProtocol,
+            d.preparationProtocol,
+            d.imageUsageProtocol,
+          ),
+      };
+      if (previous != null &&
+          eligibleDevices.every(
+            (d) =>
+                known[d.id] ==
+                (
+                  d.playbackProtocol,
+                  d.preparationProtocol,
+                  d.imageUsageProtocol,
+                ),
+          ))
         return null;
-      }
       var cancelled = false;
       Future.microtask(() {
         if (cancelled || !context.mounted) return;
         cohort.value = List.unmodifiable(eligibleDevices);
-        selectedDeviceIds.value = eligibleDevices
-            .where((device) => device.recentlySeen(nowMs))
-            .map((device) => device.id)
-            .toSet();
       });
       return () => cancelled = true;
     }, [cohort.value, deviceState]);
@@ -203,7 +246,9 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
         .where((id) => !incompatible.contains(id))
         .toList();
     final selectableIds = eligibleIds.difference(incompatible);
-    final targets = selectedDeviceIds.value.difference(incompatible);
+    final targets = preparedTargets
+        .where((id) => savedSelection == null || savedSelection.contains(id))
+        .toSet();
     final fingerprint = preparationFingerprint(workout, preparedTargets);
     final approvalExpired =
         preparation.admission != null &&
@@ -358,10 +403,11 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
               shadcn.ShadButton.ghost(
                 height: 0,
                 onPressed: () {
-                  selectedDeviceIds.value =
-                      targets.length == selectableIds.length
-                      ? <String>{}
-                      : selectableIds;
+                  choose(
+                    targets.length == selectableIds.length
+                        ? <String>{}
+                        : selectableIds,
+                  );
                 },
                 child: Text(
                   targets.length == selectableIds.length ? '전체 해제' : '전체 선택',
@@ -380,13 +426,13 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
               onChanged: incompatible.contains(device.id)
                   ? null
                   : (checked) {
-                      final next = Set<String>.from(selectedDeviceIds.value);
+                      final next = Set<String>.from(targets);
                       if (checked == true) {
                         next.add(device.id);
                       } else {
                         next.remove(device.id);
                       }
-                      selectedDeviceIds.value = next;
+                      choose(next);
                     },
             ),
           if (!allPrepared)
@@ -409,7 +455,7 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         child: Text(
-                          '${device.name} · ${device.zoneName} · ${device.installedVersion}',
+                          '${device.name} · ${device.zoneName} · ${device.lastReportedVersion}',
                           style: const TextStyle(
                             fontSize: 12,
                             color: AppColors.muted,

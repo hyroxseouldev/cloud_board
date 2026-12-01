@@ -56,6 +56,8 @@ void main() {
     db.device['presence'] = {
       'current': {'online': true, 'lastSeenAtMs': 1},
     };
+    db.device['appVersion'] = '2.1.0';
+    db.device['appBuild'] = '80';
     await updateDisplayHeartbeat(
       db,
       'owner',
@@ -73,6 +75,14 @@ void main() {
     );
     expect(db.device['name'], 'Keep TV name');
     expect(db.device['preferences'], {'volume': .5});
+    expect(db.device['appVersion'], '1.1.1');
+    expect(db.device['appBuild'], '3');
+    // The previous socket cannot overwrite a newer verified TV version
+    // while publication of the new socket is still pending.
+    db.device['connectionVerification'] = {'connectionId': 'new', 'requestStartedAtMs': 2000};
+    db.device['appVersion'] = '2.2.1';
+    await updateDisplayHeartbeat(db, 'owner', 'tv', connectionId: 'current');
+    expect(db.device['appVersion'], '2.2.1');
     await expectLater(
       updateDisplayHeartbeat(
         db,

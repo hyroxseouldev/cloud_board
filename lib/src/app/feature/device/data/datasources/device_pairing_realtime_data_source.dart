@@ -510,6 +510,7 @@ class DevicePairingRealtimeDataSource {
               'connectionId': id,
               'appVersion': installation['appVersion'] ?? '',
               'appBuild': installation['appBuild'] ?? '',
+              'appPlatform': installation['appPlatform'] ?? '',
             });
         // Before server-side enrollment, retain verified protocol 1. This is
         // a staged rollout, not a timeout/error fallback for enrolled devices.
@@ -548,7 +549,9 @@ class DevicePairingRealtimeDataSource {
             'lastSeenAtMs': ServerValue.timestamp,
             'onlineSinceMs': ServerValue.timestamp,
             'playbackProtocol': 5,
-            'imageUsageProtocol': 1, 'mediaLeaseProtocol': 1, 'classAdmissionProtocol': 1,
+            'imageUsageProtocol': 1,
+            'mediaLeaseProtocol': 1,
+            'classAdmissionProtocol': 1,
             'preparationProtocol': anonymous ? 2 : 0,
             ...installation,
           });
@@ -697,7 +700,9 @@ class DevicePairingRealtimeDataSource {
         'devices/$deviceId/online': false,
         'devices/$deviceId/lastSeenAtMs': ServerValue.timestamp,
         'devices/$deviceId/playbackProtocol': 5,
-        'devices/$deviceId/imageUsageProtocol': 1, 'devices/$deviceId/mediaLeaseProtocol': 1, 'devices/$deviceId/classAdmissionProtocol': 1,
+        'devices/$deviceId/imageUsageProtocol': 1,
+        'devices/$deviceId/mediaLeaseProtocol': 1,
+        'devices/$deviceId/classAdmissionProtocol': 1,
       };
       if (!previousDevice.exists) {
         updates['devices/$deviceId/displayState'] = 'auto';
@@ -788,6 +793,7 @@ Future<Map<String, Object>> displayInstallationInfo() async {
     final package = await readInstalledAppInfo().timeout(
       const Duration(seconds: 2),
     );
+    if (package.version.isEmpty || package.buildNumber.isEmpty) return const {};
     return {
       'appVersion': package.version,
       'appBuild': package.buildNumber,
@@ -846,6 +852,11 @@ Future<void> _writeDisplayHeartbeat(
   required String? connectionId,
 }) async {
   final deviceRef = database.ref('users/$ownerId/devices/$deviceId');
+  // Only the display heartbeat carries its own connection ID. A legacy
+  // acknowledgement without it must never publish the caller's package info.
+  final installation = connectionId == null
+      ? const <String, Object>{}
+      : await displayInstallationInfo();
   var rejection = 'heartbeat_transaction_aborted';
   Transaction reject(String reason) {
     rejection = reason;
@@ -891,6 +902,13 @@ Future<void> _writeDisplayHeartbeat(
       if ((raw[id] as Map)['online'] != true) {
         return reject('heartbeat_presence_offline');
       }
+      final proof = current['connectionVerification'];
+      final newerVerification =
+          proof is Map &&
+          proof['connectionId'] != id &&
+          ((proof['requestStartedAtMs'] as num?) ?? 0) >
+              ((current['onlineSinceMs'] as num?) ?? 0);
+      if (connectionId == id && !newerVerification) update.addAll(installation);
       final presence = Map<Object?, Object?>.from(raw);
       presence[id] = {
         ...raw[id] as Map,
