@@ -702,6 +702,42 @@
           "workflowRunId": "41635107038"
         }
       ]
+    },
+    {
+      "client": "2.2.1-release-c01f3393040d",
+      "sourceCommit": "c01f3393040d1a27e64f871ae1d736f9ee8b181d",
+      "platforms": [
+        "android",
+        "tv"
+      ],
+      "schemas": [
+        "legacy",
+        "contentOnly"
+      ],
+      "file": "functions/test/fixtures/workout-save/2.2.1-release-c01f3393040d.json",
+      "sha256": "74203556e0c6124d62628b059f9d443d979520fb7ef638226cea0f9973b19bf3",
+      "appContract": {
+        "file": "functions/test/fixtures/app-contracts/2.2.1-release-c01f3393040d.json",
+        "sha256": "4a22f46690e3ee16465f26e1b7e86fc41d77b15b010c599245718d91446bc04f"
+      },
+      "releases": [
+        {
+          "platform": "android",
+          "version": "2.2.1",
+          "build": "81",
+          "channel": "production",
+          "directDeploymentId": "1796127137341001",
+          "artifactSha256": "2a9f642a565391fa01f80ba246ecf97a4271acfdff0249f9507590fbf6c550e1"
+        },
+        {
+          "platform": "tv",
+          "version": "2.2.1",
+          "build": "81",
+          "channel": "production",
+          "directDeploymentId": "1796127137341001",
+          "artifactSha256": "2a9f642a565391fa01f80ba246ecf97a4271acfdff0249f9507590fbf6c550e1"
+        }
+      ]
     }
   ]
 }
