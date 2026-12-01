@@ -23,9 +23,10 @@ export async function inventoryIos(token, request = fetch, bundleId = process.en
     assert(response.ok, `App Store Connect metadata request failed: HTTP ${response.status}`);
     return response.json();
   }
-  const apps = await get(`${base}/v1/apps?filter%5BbundleId%5D=${bundleId}&limit=2`);
-  assert.equal(apps.data?.length, 1, `Expected exactly one registered iOS app for ${bundleId}`);
-  const appId = apps.data[0].id;
+  const apps = await get(`${base}/v1/apps?filter%5BbundleId%5D=${bundleId}&fields%5Bapps%5D=bundleId&limit=200`);
+  const matches = apps.data?.filter(app => app.attributes?.bundleId === bundleId);
+  assert.equal(matches?.length, 1, `Expected exactly one registered iOS app for ${bundleId}`);
+  const appId = matches[0].id;
   assert(/^\d+$/.test(appId), 'Invalid App Store Connect app identity');
   let next = `${base}/v1/builds?filter%5Bapp%5D=${appId}&sort=-uploadedDate&limit=200`;
   const seen = new Set(), builds = [];
