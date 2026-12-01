@@ -1,3 +1,4 @@
+import 'package:cloud_board/src/app/core/config/firebase_environment.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:cloud_board/src/app/feature/image_usage/data/image_usage_repository.dart';
@@ -11,6 +12,7 @@ class ImageUsagePanel extends ConsumerWidget {
   const ImageUsagePanel({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (FirebaseEnvironment.isProduction) return const SizedBox.shrink();
     final value = ref.watch(imageUsageProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

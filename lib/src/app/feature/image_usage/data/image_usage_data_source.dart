@@ -217,6 +217,9 @@ class ImageUsageDataSource {
 
   Future<Map<String, dynamic>> gate() async {
     ensureCurrent();
+    // Enrollment and its callables are deployed only to development and demos.
+    // Released production rules have no usageGate read path.
+    if (projectId == 'cloud-board-stationd') return {};
     try {
       final raw = await readGate();
       ensureCurrent();

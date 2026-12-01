@@ -6,8 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   group('Android TV distribution', () {
     test('Play automatic uploads are restricted to internal testing', () {
-      final workflow = File('.github/workflows/google-play-main.yml')
+      final workflow = File('tool/release/fixtures/retired-workflows/google-play-main.yml')
           .readAsStringSync();
+      expect(File('.github/workflows/google-play-main.yml').existsSync(), isFalse);
+      final direct = File('tool/release/direct-play-upload.mjs').readAsStringSync();
+      expect(direct, contains('/tracks/internal'));
+      expect(direct, isNot(contains('/tracks/production')));
       expect(workflow, contains('track: internal'));
       expect(workflow, isNot(contains('track: alpha')));
       expect(workflow, isNot(contains('track: production')));
