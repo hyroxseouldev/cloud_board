@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:cloud_board/src/app/core/services/beep_player.dart';
+import 'package:cloud_board/src/app/core/services/display_server_clock.dart';
 import 'package:cloud_board/src/app/core/services/tv_playback_lifecycle.dart';
 import 'package:cloud_board/src/app/feature/playback/domain/entities/playback_session.dart';
+import 'package:cloud_board/src/app/feature/playback/domain/playback_audio_cues.dart';
 import 'package:cloud_board/src/app/feature/playback/presentation/controllers/display_playback_session.dart';
 import 'package:cloud_board/src/app/feature/playback/presentation/controllers/playback_session_controller.dart';
 import 'package:cloud_board/src/app/feature/workouts/presentation/controllers/player_controller.dart';
@@ -19,6 +23,127 @@ class LocalSession extends DisplayPlaybackSession {
 }
 
 void main() {
+  testWidgets(
+    'a confirmed heartbeat restores both screen and native queue with a stale SDK clock',
+    (tester) async {
+      const binding = (owner: 'owner', device: 'display', connection: 'first');
+      final session = audioSession().copyWith(startDelayMs: 13000);
+      var wall = 20000;
+      var elapsed = 0;
+      final clock = DisplayServerClock(
+        wallMs: () => wall,
+        elapsedMs: () => elapsed,
+      );
+      final detach = clock.attach(binding);
+      final audio = FakeAudio();
+      final container = ProviderContainer(
+        overrides: [
+          displayPlaybackSessionProvider.overrideWith(
+            () => LocalSession(session),
+          ),
+          androidCueAudioProvider.overrideWithValue(audio),
+          serverTimeOffsetProvider.overrideWith(
+            (_) => clock.watch(Stream.value(0)),
+          ),
+          playerClockProvider.overrideWith(
+            (_) =>
+                () => DateTime.fromMillisecondsSinceEpoch(wall),
+          ),
+        ],
+      );
+      final player = playerControllerProvider(
+        session.workout,
+        sessionId: session.id,
+        canControl: false,
+      );
+      final sub = container.listen(player, (_, _) {});
+      Future<void> check(int offset, int countdown, int remaining) async {
+        await tester.pump();
+        await tester.pump();
+        final state = container.read(player);
+        await tester.pump();
+        await tester.pump();
+        expect((state.countdownMs, state.remainingMs), (countdown, remaining));
+        final expected = PlaybackAudioPlan(session).upcoming(wall + offset);
+        expect(expected, isNotEmpty);
+        expect(
+          audio.cues.map((cue) => (cue['id'], cue['localDeadlineMs'])),
+          expected.map((cue) => (cue.id, cue.serverTimeMs - offset)),
+        );
+      }
+
+      await check(0, 3000, 5000);
+      final confirm = clock.beforeHeartbeat(binding, () async => 25010)!;
+      elapsed += 20;
+      wall += 20;
+      await confirm();
+      await check(5000, 0, 2980);
+      expect(audio.calls.where((c) => c.startsWith('cancel:')), isNotEmpty);
+      sub.close();
+      container.dispose();
+      detach();
+      clock.dispose();
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'same revision reanchors the screen and the native queue on clock changes',
+    (tester) async {
+      final session = audioSession().copyWith(startDelayMs: 13000);
+      final offsets = StreamController<int>();
+      final audio = FakeAudio();
+      const localNow = 20000;
+      final container = ProviderContainer(
+        overrides: [
+          displayPlaybackSessionProvider.overrideWith(
+            () => LocalSession(session),
+          ),
+          androidCueAudioProvider.overrideWithValue(audio),
+          serverTimeOffsetProvider.overrideWith((_) => offsets.stream),
+          playerClockProvider.overrideWith(
+            (_) =>
+                () => DateTime.fromMillisecondsSinceEpoch(localNow),
+          ),
+        ],
+      );
+      final player = playerControllerProvider(
+        session.workout,
+        sessionId: session.id,
+        canControl: false,
+      );
+      final sub = container.listen(player, (_, _) {});
+      await tester.pump();
+      for (final (offset, countdown, remaining) in [
+        (0, 3000, 5000),
+        (5000, 0, 3000),
+        (-5000, 8000, 5000),
+      ]) {
+        offsets.add(offset);
+        await tester.pump();
+        await tester.pump();
+        final state = container.read(player);
+        await tester.pump();
+        await tester.pump();
+        expect((state.countdownMs, state.remainingMs), (countdown, remaining));
+        final planned = PlaybackAudioPlan(session).upcoming(localNow + offset);
+        expect(planned, isNotEmpty);
+        expect(
+          audio.cues.map((c) => (c['id'], c['localDeadlineMs'])),
+          planned.map((c) => (c.id, c.serverTimeMs - offset)),
+        );
+      }
+      expect(
+        audio.calls.where((c) => c.startsWith('cancel:')).length,
+        greaterThanOrEqualTo(2),
+      );
+      sub.close();
+      container.dispose();
+      unawaited(offsets.close());
+      await tester.pump();
+    },
+  );
+
   testWidgets(
     'manual start survives same-revision rebuild, but is cancelled by next/pause/recovery',
     (tester) async {

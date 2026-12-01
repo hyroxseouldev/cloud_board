@@ -1,3 +1,4 @@
+import 'package:cloud_board/src/app/core/services/display_server_clock.dart';
 import 'package:cloud_board/src/app/core/services/realtime_server_reader.dart';
 import 'package:cloud_board/src/app/core/services/firebase_account_scope.dart';
 import 'package:cloud_board/src/app/feature/device/domain/display_resume_authorization.dart';
@@ -815,6 +816,7 @@ Future<void> updateDisplayHeartbeat(
   bool ready = false,
   DisplayHeartbeatPolicy? policy,
   String? connectionId,
+  BeginClockSample? beforeWrite,
 }) {
   final paths = _heartbeatWrites[database] ??= {};
   final path = '$ownerId/$deviceId';
@@ -836,6 +838,7 @@ Future<void> updateDisplayHeartbeat(
           ready: ready,
           policy: policy,
           connectionId: connectionId,
+          beforeWrite: beforeWrite,
         ),
       )
       .whenComplete(() {
@@ -850,6 +853,7 @@ Future<void> _writeDisplayHeartbeat(
   required bool ready,
   required DisplayHeartbeatPolicy? policy,
   required String? connectionId,
+  required BeginClockSample? beforeWrite,
 }) async {
   final deviceRef = database.ref('users/$ownerId/devices/$deviceId');
   // Only the display heartbeat carries its own connection ID. A legacy
@@ -863,7 +867,10 @@ Future<void> _writeDisplayHeartbeat(
     return Transaction.abort();
   }
 
+  final readClock = beforeWrite?.call();
+  var wroteScopedTimestamp = false;
   final result = await deviceRef.runTransaction((current) {
+    wroteScopedTimestamp = false;
     rejection = 'heartbeat_transaction_aborted';
     if (current == null) {
       rejection = 'heartbeat_device_missing';
@@ -916,6 +923,7 @@ Future<void> _writeDisplayHeartbeat(
         if (ready) 'readyAtMs': ServerValue.timestamp,
       };
       update['presence'] = presence;
+      wroteScopedTimestamp = id == connectionId;
     }
     return Transaction.success(update);
   }, applyLocally: false);
@@ -926,6 +934,7 @@ Future<void> _writeDisplayHeartbeat(
       message: rejection,
     );
   }
+  if (wroteScopedTimestamp && readClock != null) unawaited(readClock());
 }
 
 DisplayDevice decodeDisplayDevice(String deviceId, Map value) {
