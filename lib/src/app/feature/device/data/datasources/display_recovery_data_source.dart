@@ -72,6 +72,7 @@ class DisplayRecoveryDataSource {
           'status': status.name,
           'appVersion': installation['appVersion'] ?? '',
           'appBuild': installation['appBuild'] ?? '',
+          'appPlatform': installation['appPlatform'] ?? '',
           'sessionId': ?sessionId,
           'revision': ?revision,
           'errorCode': ?errorCode,

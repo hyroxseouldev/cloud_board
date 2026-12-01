@@ -109,7 +109,13 @@ class DisplayDevice {
       lastSeenAtMs <= nowMs + 5000;
   String get installedVersion => appVersion.isEmpty || appBuild.isEmpty
       ? '설치 버전 확인 불가'
-      : '$appPlatform $appVersion+$appBuild';
+      : [
+          if (appPlatform.isNotEmpty) appPlatform,
+          '$appVersion+$appBuild',
+        ].join(' ');
+  String get lastReportedVersion => appVersion.isEmpty || appBuild.isEmpty
+      ? installedVersion
+      : '마지막 확인 · $installedVersion';
 }
 
 String generatePairingCode([Random? random]) {

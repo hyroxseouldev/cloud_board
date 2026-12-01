@@ -5,8 +5,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_board/src/app/feature/device/data/datasources/device_pairing_realtime_data_source.dart';
+import 'package:cloud_board/src/app/feature/device/data/datasources/display_recovery_data_source.dart';
 import 'package:cloud_board/src/app/feature/device/data/datasources/display_preparation_data_source.dart';
 import 'package:cloud_board/src/app/feature/device/domain/entities/display_heartbeat_policy.dart';
+import 'package:cloud_board/src/app/feature/device/domain/entities/display_recovery.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:cloud_functions_web/cloud_functions_web.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_auth_web/firebase_auth_web.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -28,6 +32,7 @@ void main() {
     FirebaseCoreWeb.registerWith(webPluginRegistrar);
     FirebaseAuthWeb.registerWith(webPluginRegistrar);
     FirebaseDatabaseWeb.registerWith(webPluginRegistrar);
+    FirebaseFunctionsWeb.registerWith(webPluginRegistrar);
     webPluginRegistrar.registerMessageHandler();
     final app = await Firebase.initializeApp(
       options: const FirebaseOptions(
@@ -43,6 +48,12 @@ void main() {
     await auth.useAuthEmulator('127.0.0.1', 19699);
     final database = FirebaseDatabase.instanceFor(app: app);
     database.useDatabaseEmulator('127.0.0.1', 19600);
+    const checkCallables = bool.fromEnvironment('TV_VERSION_CALLABLE_EMULATOR');
+    var ownerId = 'owner';
+    if (checkCallables) {
+      ownerId = (await auth.signInAnonymously()).user!.uid;
+      await auth.signOut();
+    }
     final user = (await auth.signInAnonymously()).user!;
     Future<void> seed(String path, Object? value) async {
       final response = await http.put(
@@ -57,12 +68,15 @@ void main() {
     }
 
     final now = DateTime.now().millisecondsSinceEpoch;
-    const path = 'users/owner/devices/tv';
+    final path = 'users/$ownerId/devices/tv';
     final fixture = {
       'id': 'tv',
       'paired': true,
+      'pairedAtMs': now,
       'pairingCode': '123456',
       'displayUid': user.uid,
+      'appVersion': '2.1.0',
+      'appBuild': '80',
       'preparationHealth': {
         'stage': 'heartbeat',
         'code': 'aborted',
@@ -86,22 +100,23 @@ void main() {
     };
     await seed('', {
       'users': {
-        'owner': {
+        ownerId: {
           'devices': {'tv': fixture},
         },
       },
       'displayAccess': {
         user.uid: {
-          'ownerId': 'owner',
+          'ownerId': ownerId,
+          'pairedAtMs': now,
           'deviceId': 'tv',
           'pairingCode': '123456',
         },
       },
       'subscriptionAccess': {
-        'owner': {'plan': 'premium', 'validUntilMs': now + 600000},
+        ownerId: {'plan': 'premium', 'validUntilMs': now + 600000},
       },
     });
-    final source = DisplayPreparationDataSource(database, 'owner');
+    final source = DisplayPreparationDataSource(database, ownerId);
     final device = database.ref(path);
     // No SDK read first: error clearing must work with an empty local cache.
     await source.reportHealth(
@@ -122,6 +137,12 @@ void main() {
       ((await device.get()).value as Map)['heartbeatPolicy'],
       containsPair('heartbeatIntervalSeconds', 60),
     );
+    const version = String.fromEnvironment('APP_BUILD_NAME');
+    const build = String.fromEnvironment('APP_BUILD_NUMBER');
+    if (version.isNotEmpty && build.isNotEmpty) {
+      final registered = decodeDisplayDevice('tv', (await device.get()).value as Map);
+      expect(registered.lastReportedVersion, '마지막 확인 · web $version+$build');
+    }
 
     // Reproduce the original conflict with the real SDK, using the old set path.
     await database.goOffline();
@@ -200,7 +221,7 @@ void main() {
     await source.reportHealth('tv', stage: 'media', connectionId: 'current');
 
     await expectLater(
-      updateDisplayHeartbeat(database, 'owner', 'tv', connectionId: 'old'),
+      updateDisplayHeartbeat(database, ownerId, 'tv', connectionId: 'old'),
       throwsA(
         isA<FirebaseException>().having(
           (e) => e.message,
@@ -222,6 +243,35 @@ void main() {
     );
     saved = (await device.get()).value as Map;
     expect((saved['presence'] as Map)['current']['online'], isFalse);
+    if (checkCallables) {
+      expect(version.isNotEmpty && build.isNotEmpty, isTrue);
+      final functions = FirebaseFunctions.instanceFor(app: app, region: 'asia-northeast3')
+        ..useFunctionsEmulator('127.0.0.1', 19601);
+      await seed('$path/appVersion', '2.1.0');
+      await functions.httpsCallable('verifyDisplayConnection').call({
+        'deviceId': 'tv', 'operationId': 'verify-new', 'connectionId': 'new',
+        ...await displayInstallationInfo(),
+      });
+      var decoded = decodeDisplayDevice('tv', (await device.get()).value as Map);
+      expect(decoded.lastReportedVersion, '마지막 확인 · web $version+$build');
+      expect(decoded.online, isFalse);
+      expect(decoded.connectionId, 'current');
+      final requestedAt = DateTime.now().millisecondsSinceEpoch;
+      final recoveryPath = 'users/$ownerId/displayRecovery/tv/current';
+      await seed(recoveryPath, {
+        'deviceId': 'tv', 'displayUid': user.uid, 'operationId': 'recovery',
+        'requestedAtMs': requestedAt, 'expiresAtMs': requestedAt + 60000,
+        'status': 'requested',
+      });
+      await seed('$path/appVersion', '2.1.0');
+      final recovery = DisplayRecoveryDataSource(database, functions, ownerId);
+      await recovery.report((await recovery.watch('tv').first)!, DisplayRecoveryStatus.received);
+      decoded = decodeDisplayDevice('tv', (await device.get()).value as Map);
+      expect(decoded.appVersion, version);
+      expect(decoded.appBuild, build);
+      expect(decoded.online, isFalse);
+      recovery.dispose();
+    }
     await auth.signOut();
     await app.delete();
   }, timeout: const Timeout(Duration(seconds: 90)));
