@@ -3026,6 +3026,57 @@
         "url": "page: 2d707a5f-f780-4431-821d-066d8df7e449",
         "previous81SupersededInReview": true
       }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "direct-deployment",
+      "id": "1796136672327001",
+      "sourceSha": "f124468ab8d1af10334eb5eb2b61906081b97639",
+      "environment": "production",
+      "project": "cloud-board-stationd",
+      "scope": "android",
+      "tag": "v2.2.3",
+      "version": "2.2.3",
+      "actor": "hyroxseouldev",
+      "status": "running",
+      "startedAt": "2026-12-01T14:54:04.244Z",
+      "validation": {
+        "status": "not-run",
+        "reason": "Local direct release; reuse functional PR evidence and run required production-backend compatibility."
+      },
+      "steps": [
+        {
+          "id": "verify-source",
+          "status": "success"
+        },
+        {
+          "id": "verify-environment",
+          "status": "success"
+        },
+        {
+          "id": "backend-compatibility",
+          "status": "success"
+        },
+        {
+          "id": "allocate-build",
+          "status": "success"
+        }
+      ],
+      "targets": [
+        "com.sunmkim.cloudboard/internal"
+      ],
+      "storeReview": "not-submitted",
+      "buildNumber": "83",
+      "backend": {
+        "runId": "41635107038",
+        "sha": "f9edab461a148e68c995c1d97d160226bf1334c2",
+        "fingerprint": "072b0ab70606271d1f44b6700b90f4e1e36ccea0757e86f80d778c4338903ee7",
+        "compatibility": {
+          "method": "deployed-backend-contracts",
+          "clientFingerprint": "151cc835bfed47539200142c017890b5d9fa6d302b2c5e3fdccd7a7fc808a0ab",
+          "planHash": "058714eff6f01e8dd561ae5ebb4d1134941baa98708653a51038b53794335173"
+        }
+      }
     }
   ]
 }
