@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "clientFingerprint": "e87016e41ec572a81911a05e1999fddf370e7662665666b22d8f98e7a63eb30c",
+  "clientFingerprint": "151cc835bfed47539200142c017890b5d9fa6d302b2c5e3fdccd7a7fc808a0ab",
   "backendFingerprint": "072b0ab70606271d1f44b6700b90f4e1e36ccea0757e86f80d778c4338903ee7",
   "reviewedBy": "CloudBoard release integration",
-  "summary": "The Android phone and TV clients retain the deployed workout catalog, lesson preparation and reconnect contracts. Missing optional TV version reports remain compatible. Image usage remains development-only.",
+  "summary": "The Android phone and TV clients retain the deployed workout catalog, lesson preparation and reconnect contracts. Missing optional TV version reports remain compatible. Image usage remains development-only. The TV clock reads the server timestamp from its own registered presence connection after the existing authenticated heartbeat. A failed read keeps the SDK time path and does not change the class or heartbeat.",
   "emulatorSuites": [
     "functions/test/display-recovery-emulator.mjs",
     "functions/test/display-resume-emulator.mjs"
@@ -11,7 +11,9 @@
   "clientTests": [
     "test/workout_preflight_dialog_test.dart",
     "test/home_workout_list_test.dart",
-    "test/device_pairing_recovery_test.dart"
+    "test/device_pairing_recovery_test.dart",
+    "test/display_server_clock_test.dart",
+    "test/android_player_schedule_test.dart"
   ],
   "deferredFeatures": [
     {
