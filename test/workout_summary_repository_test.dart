@@ -61,6 +61,53 @@ void main() {
     expect((await first)?.id, 'w');
     expect(container.read(workoutActionControllerProvider).hasError, isFalse);
   });
+  test('offline home reads the next cached window only on demand and merges older detail-only rows', () async {
+    final source = _OfflineSource();
+    final repo = WorkoutRepositoryImpl(
+      _Auth(),
+      source,
+      _Storage(),
+      WorkoutLocalDataSource(await SharedPreferences.getInstance()),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        authStateProvider.overrideWith(
+          (_) => Stream.value(
+            const AuthUser(id: 'u', email: '', displayName: '', photoUrl: null),
+          ),
+        ),
+        loadWorkoutsProvider.overrideWith((_) async => LoadWorkouts(repo)),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(workoutControllerProvider, (_, _) {});
+    final first = await container.read(workoutControllerProvider.future);
+    expect(first.length, 12);
+    expect(source.cacheReads, lessThanOrEqualTo(3));
+    final controller = container.read(workoutControllerProvider.notifier);
+    for (var page = 1; page < 7; page++) {
+      await controller.loadMore();
+    }
+    final rows = container.read(workoutControllerProvider).requireValue;
+    expect(rows.map((row) => row.id), source.all.map((workout) => workout.id));
+    expect(
+      container.read(workoutCatalogStatusProvider).error,
+      isA<FirebaseException>(),
+    );
+    await expectLater(controller.refresh(), throwsA(isA<FirebaseException>()));
+  });
+
+  test('legacy summary image fields preserve explicit removals and tolerate missing images', () {
+    final json = WorkoutSummaryModel.fromEntity(
+      summarizeWorkout(workout('old')),
+    ).toJson()..remove('imageSource');
+    expect(WorkoutSummaryModel.fromJson(json).imageSource, '');
+    json['imageUrl'] = 'gs://legacy/path';
+    expect(WorkoutSummaryModel.fromJson(json).imageSource, 'gs://legacy/path');
+    json['imageSource'] = '';
+    expect(WorkoutSummaryModel.fromJson(json).imageSource, '');
+  });
+
   test(
     'starter retry returns edited server copy without another upload/save',
     () async {
@@ -309,9 +356,46 @@ class _LegacyCachedSource extends _Source {
     WorkoutSummaryModel.fromEntity(summarizeWorkout(server.first)),
   ];
   @override
-  Future<List<WorkoutModel>> loadCached(String id) async =>
-      server.take(3).map(WorkoutModel.fromEntity).toList();
+  Future<List<WorkoutModel>> loadCached(
+    String id, {
+    bool firstPageOnly = false,
+  }) async => server.take(3).map(WorkoutModel.fromEntity).toList();
   @override
   Stream<({List<WorkoutModel> items, bool complete})> loadPages(String id) =>
       Stream.error(StateError('offline'));
+}
+
+class _OfflineSource extends _Source {
+  final all = List.generate(
+    77,
+    (n) =>
+        workout('offline-${(77 - n).toString().padLeft(2, '0')}')
+            .copyWith(updatedAt: DateTime(2026)),
+  );
+  int cacheReads = 0;
+
+  @override
+  Stream<({List<WorkoutSummaryModel> items, bool complete})> loadSummaryPages(
+    String id,
+  ) =>
+      Stream.error(FirebaseException(plugin: 'firestore', code: 'unavailable'));
+
+  Stream<List<T>> _pages<T>(List<T> rows) async* {
+    for (var start = 0; start < rows.length; start += 12) {
+      cacheReads++;
+      yield rows.skip(start).take(12).toList();
+    }
+  }
+
+  @override
+  Stream<List<WorkoutSummaryModel>> offlineSummaries(String userId) => _pages([
+    for (var i = 0; i < all.length; i++)
+      if (i % 2 == 0) WorkoutSummaryModel.fromEntity(summarizeWorkout(all[i])),
+  ]);
+
+  @override
+  Stream<List<WorkoutModel>> offlineDetails(String userId) => _pages([
+    for (var i = 0; i < all.length; i++)
+      if (i % 2 != 0 || i % 3 == 0) WorkoutModel.fromEntity(all[i]),
+  ]);
 }

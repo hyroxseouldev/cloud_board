@@ -2,6 +2,7 @@ import 'package:cloud_board/src/app/feature/workouts/data/models/workout_documen
 import 'package:cloud_board/src/app/feature/workouts/data/models/workout_save_documents.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_catalog_page.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
 import 'package:cloud_board/src/app/feature/workouts/data/models/workout_model.dart';
@@ -18,7 +19,7 @@ class WorkoutFirestoreDataSource {
   CollectionReference<Map<String, dynamic>> _workouts(String userId) =>
       _firestore.collection('users').doc(userId).collection('workouts');
 
-  static const pageSize = 24;
+  static const pageSize = workoutCatalogPageSize;
 
   CollectionReference<Map<String, dynamic>> _summaries(String userId) =>
       _firestore.collection('users').doc(userId).collection('workoutSummaries');
@@ -31,45 +32,57 @@ class WorkoutFirestoreDataSource {
         marker.data()?['restPolicyVersion'] == 1;
   }
 
+  List<WorkoutSummaryModel> _summaryModels(
+    Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> documents,
+  ) => documents
+      .map((doc) => WorkoutSummaryModel.fromJson({...doc.data(), 'id': doc.id}))
+      .toList(growable: false);
+
   Future<List<WorkoutSummaryModel>> loadCachedSummaries(String userId) async {
     try {
       final snapshot = await _summaries(userId)
           .orderBy('updatedAt', descending: true)
+          .limit(pageSize)
           .get(const GetOptions(source: Source.cache));
-      return snapshot.docs
-          .map(
-            (doc) =>
-                WorkoutSummaryModel.fromJson({...doc.data(), 'id': doc.id}),
-          )
-          .toList();
+      return _summaryModels(snapshot.docs);
     } on FirebaseException {
       return [];
     }
   }
 
-  /// Each emission contains only the newly fetched page, never earlier DTOs.
-  Stream<({List<WorkoutSummaryModel> items, bool complete})> loadSummaryPages(
-    String userId,
-  ) async* {
-    DocumentSnapshot<Map<String, dynamic>>? cursor;
+  /// Keep the lookahead document for the next page. Each document is read once,
+  /// including when the final page is exactly full. startAfterDocument includes
+  /// Firestore's document ID tie breaker as well as the exact stored timestamp.
+  Stream<
+    ({List<QueryDocumentSnapshot<Map<String, dynamic>>> docs, bool complete})
+  >
+  _documentPages(
+    CollectionReference<Map<String, dynamic>> collection, {
+    Source source = Source.server,
+  }) async* {
+    QueryDocumentSnapshot<Map<String, dynamic>>? lookahead;
     while (true) {
-      Query<Map<String, dynamic>> query = _summaries(userId)
-          .orderBy('updatedAt', descending: true)
-          .limit(pageSize);
-      if (cursor != null) query = query.startAfterDocument(cursor);
-      final snapshot = await query.get(const GetOptions(source: Source.server));
-      final items = snapshot.docs
-          .map(
-            (doc) =>
-                WorkoutSummaryModel.fromJson({...doc.data(), 'id': doc.id}),
-          )
-          .toList(growable: false);
-      final complete = snapshot.docs.length < pageSize;
-      yield (items: List.unmodifiable(items), complete: complete);
+      final ordered = collection.orderBy('updatedAt', descending: true);
+      final query = lookahead == null
+          ? ordered.limit(pageSize + 1)
+          : ordered.startAfterDocument(lookahead).limit(pageSize);
+      final result = await query.get(GetOptions(source: source));
+      final docs = [?lookahead, ...result.docs];
+      final complete = docs.length <= pageSize;
+      yield (
+        docs: docs.take(pageSize).toList(growable: false),
+        complete: complete,
+      );
       if (complete) return;
-      cursor = snapshot.docs.last;
+      lookahead = docs.last;
     }
   }
+
+  Stream<({List<WorkoutSummaryModel> items, bool complete})> loadSummaryPages(
+    String userId,
+  ) => _documentPages(
+    _summaries(userId),
+  ).map((page) => (items: _summaryModels(page.docs), complete: page.complete));
 
   Future<void> ensureOfflineDetail(
     String userId,
@@ -108,33 +121,43 @@ class WorkoutFirestoreDataSource {
         : null;
   }
 
-  Future<List<WorkoutModel>> loadCached(String userId) async {
+  Future<List<WorkoutModel>> loadCached(
+    String userId, {
+    bool firstPageOnly = false,
+  }) async {
     try {
-      final snapshot = await _workouts(userId)
-          .orderBy('updatedAt', descending: true)
+      final ordered = _workouts(userId).orderBy('updatedAt', descending: true);
+      final snapshot = await (firstPageOnly ? ordered.limit(pageSize) : ordered)
           .get(const GetOptions(source: Source.cache));
-      return _decode(snapshot);
+      return _decode(snapshot.docs);
     } on FirebaseException {
       return const [];
     }
   }
 
-  /// Detail fallback uses the same delta contract as summary pages.
   Stream<({List<WorkoutModel> items, bool complete})> loadPages(
     String userId,
-  ) async* {
-    DocumentSnapshot<Map<String, dynamic>>? cursor;
-    while (true) {
-      Query<Map<String, dynamic>> query = _workouts(userId)
-          .orderBy('updatedAt', descending: true)
-          .limit(pageSize);
-      if (cursor != null) query = query.startAfterDocument(cursor);
-      final snapshot = await query.get(const GetOptions(source: Source.server));
-      final items = _decode(snapshot);
-      final complete = snapshot.docs.length < pageSize;
-      yield (items: List.unmodifiable(items), complete: complete);
-      if (complete) return;
-      cursor = snapshot.docs.last;
+  ) =>
+      _documentPages(_workouts(userId))
+          .map((page) => (items: _decode(page.docs), complete: page.complete));
+
+  // Only an unavailable server needs older offline rows. Read the disk indexes
+  // in pages as well, including details left by installs predating summaries.
+  Stream<List<WorkoutSummaryModel>> offlineSummaries(String userId) async* {
+    await for (final page in _documentPages(
+      _summaries(userId),
+      source: Source.cache,
+    )) {
+      yield _summaryModels(page.docs);
+    }
+  }
+
+  Stream<List<WorkoutModel>> offlineDetails(String userId) async* {
+    await for (final page in _documentPages(
+      _workouts(userId),
+      source: Source.cache,
+    )) {
+      yield _decode(page.docs);
     }
   }
 
@@ -148,13 +171,14 @@ class WorkoutFirestoreDataSource {
     return List.unmodifiable(items.values);
   }
 
-  List<WorkoutModel> _decode(QuerySnapshot<Map<String, dynamic>> snapshot) =>
-      snapshot.docs
-          .map(
-            (document) =>
-                WorkoutDocument.decode({...document.data(), 'id': document.id}),
-          )
-          .toList();
+  List<WorkoutModel> _decode(
+    Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> documents,
+  ) => documents
+      .map(
+        (document) =>
+            WorkoutDocument.decode({...document.data(), 'id': document.id}),
+      )
+      .toList();
 
   Future<WorkoutModel> save(
     String userId,
