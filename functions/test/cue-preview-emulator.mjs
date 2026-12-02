@@ -55,4 +55,3 @@ try {
   await assertFails(get(ref(tv,path)));
   console.log('PASS: one paired TV/connection, single consumption, mute, expiry, paused session, payload bounds and cross-center denial');
 } finally { await env.cleanup(); }
-
