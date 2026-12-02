@@ -6,7 +6,7 @@ import {setGlobalOptions} from 'firebase-functions/v2';
 import {cleanupSnapshots, cleanupOnboarding, runDailyMaintenance, refreshDueEntitlements, schedulePolicy} from './scheduled-maintenance.js';
 import {onDocumentWritten, onDocumentCreated} from 'firebase-functions/v2/firestore';
 import {onValueWritten} from 'firebase-functions/v2/database';
-import {syncWorkoutSummary, backfillCatalog} from './workout-catalog.js';
+import {syncWorkoutSummary, backfillCatalog, setWorkoutPin as saveWorkoutPin} from './workout-catalog.js';
 import {initializeApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {getDatabase} from 'firebase-admin/database';
@@ -528,6 +528,7 @@ export const recordOperationTelemetry = onCall({region, timeoutSeconds: 30, maxI
 });
 
 // Saves atomically commit content/summary; creates also check and update usage.
+export const setWorkoutPin = onCall({region, maxInstances: 5}, request => saveWorkoutPin(db, request));
 export const saveWorkout = onCall({region, timeoutSeconds: 60, maxInstances: 10}, async request => {
   const {saveWorkout: save} = await import('./workout-save.js');
   const {workoutImageBudgetChecker} = await import('./workout-image-budget.js');

@@ -15,9 +15,14 @@ class StoreBrandStorageDataSource {
     required Uint8List bytes,
     required String extension,
     required String purpose,
+    String? expectedOwnerId,
   }) async {
     final user = _auth.currentUser;
-    if (user == null) throw StateError('로그인이 필요합니다.');
+    if (user == null ||
+        user.isAnonymous ||
+        (expectedOwnerId != null && user.uid != expectedOwnerId)) {
+      throw StateError('센터 계정을 확인해 주세요.');
+    }
     final normalized = extension.toLowerCase().replaceAll('.', '');
     final safeExtension = {'png', 'webp', 'gif'}.contains(normalized)
         ? normalized

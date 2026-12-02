@@ -436,7 +436,7 @@ class _WorkoutPlayerBody extends HookConsumerWidget {
     if (state.briefing) {
       if (displayMode) {
         final brand =
-            ref.watch(effectiveBrandTemplateProvider).value ??
+            ref.watch(effectiveBrandTemplateProvider).unwrapPrevious().value ??
             BrandTemplate.initial();
         return AudienceLogoFrame(
           branding: audienceBranding,
