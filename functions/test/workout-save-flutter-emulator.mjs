@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {initializeApp, deleteApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {getFirestore} from 'firebase-admin/firestore';
+import {getDatabase, ServerValue} from 'firebase-admin/database';
 import {planAccess} from '../src/plan-policy.js';
 
 for (const name of ['FIRESTORE_EMULATOR_HOST', 'FIREBASE_AUTH_EMULATOR_HOST',
@@ -12,10 +13,24 @@ for (const name of ['FIRESTORE_EMULATOR_HOST', 'FIREBASE_AUTH_EMULATOR_HOST',
 }
 const projectId = process.env.GCLOUD_PROJECT;
 assert.equal(projectId, 'demo-cloudboard-sta189-callable');
-const app = initializeApp({projectId}), db = getFirestore(app);
+const app = initializeApp({projectId, databaseURL: `https://${projectId}-default-rtdb.firebaseio.com`}), db = getFirestore(app);
 const uid = 'sta189-chrome-owner', centerId = 'sta189-chrome-center';
 const cueVolume = process.argv.includes('--cue-volume');
+let heartbeat;
 try {
+  if (cueVolume) {
+    assert.match(process.env.FIREBASE_DATABASE_EMULATOR_HOST ?? '', /^127\.0\.0\.1:\d+$/);
+    const roster = getDatabase(app).ref(`users/${uid}/devices`);
+    const ids = ['tv-a', 'tv-b'];
+    await roster.set(Object.fromEntries(ids.map(id => [id, {
+      id, name: id, mode: 'display', paired: true, online: true,
+      currentConnectionId: `socket-${id}`, lastSeenAtMs: ServerValue.TIMESTAMP,
+    }])));
+    heartbeat = setInterval(() => {
+      roster.update(Object.fromEntries(ids.map(id => [`${id}/lastSeenAtMs`, ServerValue.TIMESTAMP])))
+        .catch(error => console.error('Local fixture heartbeat failed', error));
+    }, 15000);
+  }
   await getAuth(app).createUser({uid, email: 'sta189-chrome@example.test',
     password: 'local-emulator-only', displayName: 'Local browser probe'});
   await db.doc(`subscriptionEntitlements/${uid}`).set({
@@ -54,5 +69,6 @@ try {
     console.log('PASS: Chrome real Flutter repository/Auth/Storage/Functions/Firestore save and readback; emulator admin independently confirms restored content and usage');
   }
 } finally {
+  clearInterval(heartbeat);
   await deleteApp(app);
 }

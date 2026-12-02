@@ -3,8 +3,6 @@ library;
 
 // Real FlutterFire web implementations from the app's dependency graph.
 // ignore_for_file: depend_on_referenced_packages
-import 'dart:convert';
-
 import 'package:audioplayers_web/audioplayers_web.dart';
 import 'package:cloud_board/src/app/feature/device/data/datasources/cue_preview_data_source.dart';
 import 'package:cloud_board/src/app/feature/device/data/datasources/device_pairing_realtime_data_source.dart';
@@ -33,7 +31,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_web_plugins/flutter_web_plugins.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:http/http.dart' as http;
 
 void main() {
   LiveTestWidgetsFlutterBinding();
@@ -110,27 +107,6 @@ void main() {
       final fresh = WorkoutPreferencesDataSource(db, storage, auth);
       final devices = DevicePairingRealtimeDataSource(realtime, auth, owner);
       final previews = CuePreviewDataSource(realtime, owner);
-      for (final id in ['tv-a', 'tv-b']) {
-        final fixture = await http.put(
-          Uri.parse(
-            'http://127.0.0.1:19482/users/$owner/devices/$id.json?ns=$project-default-rtdb',
-          ),
-          headers: {
-            'Authorization': 'Bearer owner',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({
-            'id': id,
-            'name': id,
-            'mode': 'display',
-            'paired': true,
-            'online': true,
-            'currentConnectionId': 'socket-$id',
-            'lastSeenAtMs': DateTime.now().millisecondsSinceEpoch,
-          }),
-        );
-        expect(fixture.statusCode, 200);
-      }
       final slider = find.byKey(const ValueKey('sound-volume'));
       Future<void> until(String stage, bool Function() condition) async {
         for (var i = 0; i < 150; i++) {
