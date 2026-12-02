@@ -164,6 +164,18 @@
       ]
     },
     {
+      "id": "cue-preview",
+      "file": "functions/test/cue-preview-emulator.mjs",
+      "project": "demo-cloudboard-cues",
+      "coverage": ["database"]
+    },
+    {
+      "id": "display-version",
+      "file": "functions/test/display-version-emulator.mjs",
+      "project": "demo-cloudboard-tv-version",
+      "coverage": ["database"]
+    },
+    {
       "id": "display-preparation",
       "file": "functions/test/display-preparation-emulator.mjs",
       "project": "demo-cloudboard-preparation",

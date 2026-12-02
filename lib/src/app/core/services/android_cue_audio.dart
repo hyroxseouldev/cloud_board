@@ -29,6 +29,13 @@ class AndroidCueAudio {
         'owner': owner,
         'terminalCueId': terminalCueId,
       });
+
+  Future<void> preview(String key, double volume, int localExpiryMs) =>
+      _channel.invokeMethod<void>('preview', {
+        'key': key,
+        'volume': volume.clamp(0, 1),
+        'expiresAt': localExpiryMs,
+      });
   Future<void> replace(
     String owner,
     List<Map<String, Object>> cues,

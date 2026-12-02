@@ -79,6 +79,15 @@ void main() {
       final slider = find.byKey(const ValueKey('sound-volume'));
       await tester.ensureVisible(slider);
       await tester.pumpAndSettle();
+      await tester.tapAt(
+        Offset(tester.getTopRight(slider).dx - 15, tester.getCenter(slider).dy),
+      );
+      await tester.pumpAndSettle();
+      expect(draft.value.soundVolume, 1.2);
+      await tapVisible(find.text('신호음 기본값 복원'));
+      expect(draft.value.soundVolume, 1);
+      await tester.ensureVisible(slider);
+      await tester.pumpAndSettle();
       await tester.tapAt(tester.getCenter(slider));
       await tester.pumpAndSettle();
       final volume = draft.value.soundVolume;

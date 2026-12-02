@@ -2,6 +2,7 @@ import 'package:json_annotation/json_annotation.dart';
 
 import 'package:cloud_board/src/app/feature/workouts/data/models/workout_model.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout.dart';
+import 'package:cloud_board/src/app/feature/workouts/domain/entities/cue_volume.dart';
 import 'package:cloud_board/src/app/feature/playback/domain/entities/playback_session.dart';
 
 part 'playback_session_model.g.dart';
@@ -56,19 +57,26 @@ class PlaybackSessionModel {
     ownerId: ownerId,
     zoneId: zoneId,
     targetDeviceIds: targetDeviceIds,
-    workout: _workoutEntities[workoutSnapshot] ??= WorkoutModel.fromJson({
-      ...workoutSnapshot,
-      'modules': [
-        for (final module in (workoutSnapshot['modules'] as List? ?? const []))
-          if (module is Map)
-            <String, dynamic>{
-              ...Map<String, dynamic>.from(module),
-              'includeFinalRest': module['includeFinalRest'] ?? false,
-            }
-          else
-            throw const FormatException('수업 슬라이드 데이터가 올바르지 않습니다.'),
-      ],
-    }).toEntity(),
+    workout: _workoutEntities[workoutSnapshot] ??=
+        WorkoutModel.fromJson({
+          ...workoutSnapshot,
+          'modules': [
+            for (final module
+                in (workoutSnapshot['modules'] as List? ?? const []))
+              if (module is Map)
+                <String, dynamic>{
+                  ...Map<String, dynamic>.from(module),
+                  'includeFinalRest': module['includeFinalRest'] ?? false,
+                }
+              else
+                throw const FormatException('수업 슬라이드 데이터가 올바르지 않습니다.'),
+          ],
+        }).toEntity().copyWith(
+          soundVolume: CueVolume.decode(
+            (workoutSnapshot['soundVolume'] as num?)?.toDouble() ?? 1,
+            workoutSnapshot['cueBoost'],
+          ),
+        ),
     status: PlaybackStatus.values.firstWhere(
       (value) => value.name == status,
       orElse: () => PlaybackStatus.completed,
@@ -94,7 +102,7 @@ class PlaybackSessionModel {
     required String deviceId,
     bool briefing = false,
   }) {
-    final snapshot = WorkoutModel.fromEntity(workout).toJson()
+    final snapshot = playbackWorkoutWire(workout)
       ..['createdAt'] = workout.createdAt.toIso8601String()
       ..['updatedAt'] = workout.updatedAt.toIso8601String();
     return PlaybackSessionModel(

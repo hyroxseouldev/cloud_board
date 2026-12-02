@@ -11,6 +11,7 @@ Map<String, Object?> encodeDisplayPreparation(DisplayPreparation value) => {
   'targets': {for (final id in value.targetDeviceIds) id: true},
   'images': value.images,
   'sounds': value.sounds,
+  if (value.cueBoost > 0) 'cueBoost': value.cueBoost,
   'imageCount': value.images.length,
 };
 List<String> _strings(Object? value) => value is List
@@ -44,6 +45,11 @@ DisplayPreparation? decodeDisplayPreparation(Object? value) {
       targetDeviceIds: targets,
       images: images,
       sounds: sounds,
+      cueBoost: switch (value['cueBoost']) {
+        1 => 1,
+        2 => 2,
+        _ => 0,
+      },
     );
   } catch (_) {
     return null;
