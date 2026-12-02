@@ -145,7 +145,7 @@ class StoreOperationsRealtimeDataSource {
     try {
       await FirebaseFunctions.instanceFor(region: 'asia-northeast3')
           .httpsCallable('cloudboardSaveBrandConfig')
-          .call({'brand': model.toJson()});
+          .call({'ownerId': _requireOwnerId(), 'brand': model.toJson()});
     } on FirebaseFunctionsException catch (error) {
       if (error.details is Map &&
           error.details['schemaVersion'] == 1 &&

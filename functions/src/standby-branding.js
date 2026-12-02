@@ -38,7 +38,7 @@ const stringFields = {storeName: 60, standbyMessage: 500};
 const colors = ['primaryColorValue', 'standbyTextColor', 'standbyBackgroundColor'];
 const booleans = ['standbyFullscreen', 'standbyShowText', 'showCloudBoardLogo'];
 const minuteFields = ['blackScreenStartMinutes', 'blackScreenEndMinutes'];
-const allowed = new Set(Object.keys(defaultStandbyBrand));
+const allowed = new Set([...Object.keys(defaultStandbyBrand), 'promotionEnabled', 'promotionDurationSeconds']);
 function invalid() { return new HttpsError('invalid-argument', '대기 화면 설정을 확인해 주세요.'); }
 function imageUrl(value, usageContext) {
   return typeof value === 'string' && value.length <= 4096 &&
@@ -56,7 +56,28 @@ export function validateBrandConfig(input, {usageContext} = {}) {
   if (!Array.isArray(v.promotionDurationMinutes) || v.promotionDurationMinutes.length > 100 || !v.promotionDurationMinutes.every(n => Number.isInteger(n) && n >= 1 && n <= 1440)) throw invalid();
   if (!['topLeft', 'center', 'bottomLeft'].includes(v.standbyTextPosition) ||
       !['none', 'fade', 'slide'].includes(v.standbyTransition) || !['contain', 'cover'].includes(v.standbyImageFit)) throw invalid();
+  if ('promotionEnabled' in v && (!Array.isArray(v.promotionEnabled) ||
+      v.promotionEnabled.length !== v.promotionImageUrls.length || !v.promotionEnabled.every(flag => typeof flag === 'boolean'))) throw invalid();
+  if ('promotionDurationSeconds' in v && (!Number.isInteger(v.promotionDurationSeconds) ||
+      v.promotionDurationSeconds < 1 || v.promotionDurationSeconds > 86400)) throw invalid();
   return v;
+}
+
+// Older editors submit full brand documents without the new optional fields.
+// Match surviving image occurrences by source when the old editor reorders them.
+function preserveStandbyPreferences(value, previous) {
+  if (!previous) return value;
+  const merged = {...value};
+  if (!('promotionDurationSeconds' in merged) && previous.promotionDurationSeconds) merged.promotionDurationSeconds = previous.promotionDurationSeconds;
+  if (!('promotionEnabled' in merged) && Array.isArray(previous.promotionEnabled)) {
+    const flags = new Map();
+    for (const [i, url] of promotionSources(previous.promotionImageUrls).entries()) {
+      if (!flags.has(url)) flags.set(url, []);
+      flags.get(url).push(previous.promotionEnabled[i] !== false);
+    }
+    merged.promotionEnabled = merged.promotionImageUrls.map(url => flags.get(url)?.shift() ?? true);
+  }
+  return merged;
 }
 
 export function applyBrandEntitlement(config, entitlement, now = Date.now()) {
@@ -73,7 +94,17 @@ export function applyBrandEntitlement(config, entitlement, now = Date.now()) {
     throw new HttpsError('failed-precondition', '브랜드 권한을 확인하지 못했습니다.', {reason: 'entitlement-unavailable'});
   }
   // Existing config remains untouched, including old clients' missing fields.
-  return {...defaultStandbyBrand, ...config,
+  // The original editor config retains every source. Filtering here also
+  // respects image switches on TVs predating second-based rotation.
+  let display = config;
+  if (Array.isArray(config?.promotionEnabled) && config.promotionEnabled.includes(false)) {
+    const urls = promotionSources(config.promotionImageUrls);
+    const active = urls.map((_, i) => i).filter(i => config.promotionEnabled[i] !== false);
+    display = {...config, promotionImageUrls: active.map(i => urls[i]),
+      promotionDurationMinutes: active.map(i => config.promotionDurationMinutes?.[i] ?? 1),
+      promotionEnabled: active.map(() => true)};
+  }
+  return {...defaultStandbyBrand, ...display,
     logoUrl: access.canUseCenterLogo === true ? config?.logoUrl ?? null : null,
     showCloudBoardLogo: access.canHideCloudBoardLogo !== true || config?.showCloudBoardLogo !== false};
 }
@@ -160,6 +191,9 @@ export async function projectStandbyBranding(db, realtime, uid, now = Date.now()
 export async function saveBrandConfig(db, realtime, request, now = Date.now(), {usageContext} = {}) {
   const uid = request.auth?.uid;
   if (!uid || request.auth?.token?.firebase?.sign_in_provider === 'anonymous') throw new HttpsError('unauthenticated','로그인이 필요합니다.');
+  if (request.data?.ownerId !== undefined && request.data.ownerId !== uid) {
+    throw new HttpsError('permission-denied','센터 계정을 확인해 주세요.');
+  }
   const value = validateBrandConfig(request.data?.brand,{usageContext});
   const [lock,snapshot] = await db.getAll(db.doc(`accountDeletions/${uid}`),db.doc(`subscriptionEntitlements/${uid}`));
   if (lock.exists) throw new HttpsError('permission-denied','계정 삭제 중입니다.');
@@ -175,16 +209,17 @@ export async function saveBrandConfig(db, realtime, request, now = Date.now(), {
     if (guarded && (!proof || proof.hash !== sourceHash(value))) {
       rejection = usageFailure('legacy_asset_transition_required'); return undefined;
     }
+    const original = preserveStandbyPreferences(value, operations.brandConfig ?? operations.brand);
     if (!modern && !guarded) {
       if (operations.brandProjection?.policyVersion === planPolicyVersion) {
         rejection = new HttpsError('failed-precondition','브랜드 권한을 확인하지 못했습니다.',{reason:'entitlement-unavailable'});
         return undefined;
       }
-      user.operations = {...operations,brand:value}; legacyWrite = true; return user;
+      user.operations = {...operations,brand:original}; legacyWrite = true; return user;
     }
     rejection = brandPermissions(access,value);
     if (rejection) return undefined;
-    user.operations = {...operations,brandConfig:value}; return user;
+    user.operations = {...operations,brandConfig:original}; return user;
   });
   if (rejection) throw rejection;
   if (!result.committed) throw usageFailure('usage_reconciliation_pending','unavailable');

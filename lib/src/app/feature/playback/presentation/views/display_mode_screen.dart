@@ -92,7 +92,7 @@ class DisplayModeScreen extends HookConsumerWidget {
     final deviceValues = ref.watch(displayDevicesProvider);
     final devices = deviceValues.value ?? const [];
     final brand =
-        ref.watch(effectiveBrandTemplateProvider).value ??
+        ref.watch(effectiveBrandTemplateProvider).unwrapPrevious().value ??
         BrandTemplate.initial();
     final audienceBranding = ref.watch(audienceBrandingProvider);
     final schedules =

@@ -1,3 +1,6 @@
+import 'package:cloud_board/src/app/feature/workouts/data/repositories/workout_pins.dart';
+import 'package:cloud_board/src/app/feature/workouts/presentation/controllers/workout_pins_controller.dart';
+
 import 'support/home_thumbnail_pump.dart';
 
 import 'package:cloud_board/src/app/feature/workouts/presentation/views/workout_search_screen.dart';
@@ -339,6 +342,71 @@ void main() {
       await tester.pumpAndSettle();
       expect(_title(fixture.last.name), findsOneWidget);
       expect(repo.loads, 14);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'pins from page seven lead home, survive refresh, occur once and unpin to original order',
+    (tester) async {
+      final fixture = _catalog(77);
+      final repo = _PagedCatalogRepository(
+        fixture,
+        pageSize: workoutCatalogPageSize,
+      );
+      final pins = _Pins(fixture);
+      addTearDown(pins.updates.close);
+      await _mount(tester, repo, pins: pins);
+      List<String> rows() => tester
+          .widget<AppAnimatedSliverList<WorkoutSummary>>(
+            find.byKey(const ValueKey('workout-list')),
+          )
+          .items
+          .map((s) => s.id)
+          .toList();
+      Future<void> next() async {
+        await tester.tap(find.byTooltip('다음 페이지'));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> action(String label, {int index = 0}) async {
+        await tester.tap(find.byTooltip('워크아웃 메뉴').at(index));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      for (var i = 0; i < 6; i++) {
+        await next();
+      }
+      expect(rows().first, 'w73');
+      await action('홈 상단에 고정');
+      expect(rows().first, 'w73');
+      expect(find.text('1 / 7'), findsOneWidget);
+      await action('홈 상단에 고정', index: 1);
+      expect(rows().take(2), ['w1', 'w73']);
+      await tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh();
+      await tester.pumpAndSettle();
+      expect(rows().take(2), ['w1', 'w73']);
+      final seen = [...rows()];
+      for (var i = 0; i < 6; i++) {
+        await next();
+        seen.addAll(rows());
+      }
+      expect(seen.length, 77);
+      expect(seen.toSet().length, 77);
+      await _openSearch(tester);
+      await tester.enterText(find.byType(shadcn.ShadInput), '수업 73');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(rows(), ['w73']);
+      await action('홈 고정 해제');
+      expect(rows(), ['w73']);
+      await tester.tap(find.byTooltip('뒤로'));
+      await tester.pumpAndSettle();
+      expect(rows().first, 'w73');
       expect(tester.takeException(), isNull);
     },
   );
@@ -1017,6 +1085,7 @@ Future<ProviderContainer> _mount(
   double textScale = 1,
   List<String> folders = const [],
   HomeThumbnailCache? thumbnails,
+  _Pins? pins,
   bool planDenied = false,
   VoidCallback? onCreate,
   HomeWorkoutLayout layout = HomeWorkoutLayout.list,
@@ -1042,6 +1111,10 @@ Future<ProviderContainer> _mount(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (pins != null) ...[
+          workoutPinOwnerProvider.overrideWithValue('u'),
+          workoutPinsRepositoryProvider.overrideWithValue(pins),
+        ],
         homeWorkoutLayoutProvider.overrideWith(() => _FixtureLayout(layout)),
         if (planDenied) ...[
           planAccessProvider.overrideWith(
@@ -1170,6 +1243,28 @@ class _CatalogRepository implements WorkoutRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Pins extends Fake implements WorkoutPins {
+  _Pins(this.catalog);
+  final List<Workout> catalog;
+  final updates = StreamController<List<WorkoutSummary>>.broadcast();
+  List<WorkoutSummary> stored = [];
+  @override
+  Stream<List<WorkoutSummary>> watch(String owner) async* {
+    yield stored;
+    yield* updates.stream;
+  }
+
+  @override
+  Future<void> set(String owner, String id, bool pinned) async {
+    expect(owner, 'u');
+    stored = [
+      if (pinned) summarizeWorkout(catalog.singleWhere((w) => w.id == id)),
+      ...stored.where((s) => s.id != id),
+    ];
+    updates.add(stored);
+  }
 }
 
 class _Commands extends PlaybackActionController {

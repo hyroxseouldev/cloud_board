@@ -17,6 +17,8 @@ import 'package:cloud_board/src/app/feature/workouts/domain/usecases/workout_act
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_summary.dart';
 
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_catalog_page.dart';
+
+import 'package:cloud_board/src/app/feature/workouts/presentation/controllers/workout_pins_controller.dart';
 part 'workout_controller.g.dart';
 
 @riverpod
@@ -99,6 +101,8 @@ class WorkoutController extends _$WorkoutController {
   Future<void>? _nextPage;
   bool _hasMore = false;
   bool _pageFailed = false;
+
+  bool locallyRemoved(String id) => _removed.contains(id);
 
   void _status({bool loading = false, Object? error}) {
     ref
@@ -458,6 +462,12 @@ class WorkoutActionController extends _$WorkoutActionController {
     });
     return state.hasError ? null : saved;
   }
+
+  Future<bool> setPinned(String owner, String id, bool pinned) => _run(
+    successMessage: pinned ? '홈 상단에 고정했습니다.' : '고정을 해제했습니다.',
+    action: () =>
+        ref.read(workoutPinsRepositoryProvider).set(owner, id, pinned),
+  );
 
   Future<bool> delete(String workoutId) => _run(
     successMessage: '워크아웃을 삭제했습니다.',

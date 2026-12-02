@@ -12,7 +12,7 @@ export const developmentFunctionNames = Object.freeze([
   'syncSlideLibraryPlan', 'cloudboardAppOnboarding', 'syncAppTrialAccess', 'syncVerifiedFreeAccess',
   'reportClientDiagnostic', 'listLibraryFolders',
   'manageLibraryFolder', 'recordOperationTelemetry',
-  'saveWorkout', 'getPlanUsage', 'syncWorkoutPlanUsage', 'syncSlidePlanUsage',
+  'saveWorkout', 'setWorkoutPin', 'getPlanUsage', 'syncWorkoutPlanUsage', 'syncSlidePlanUsage',
   'cloudboardSaveBrandConfig', 'syncStandbyBranding',
   'verifyDisplayConnection', 'requestDisplayRecovery', 'reportDisplayRecovery',
   'pairDisplayConnection', 'unpairDisplayConnection',

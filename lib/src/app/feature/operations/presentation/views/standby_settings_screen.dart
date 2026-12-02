@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:cloud_board/src/app/core/services/firebase_account_scope.dart';
+import 'package:firebase_core/firebase_core.dart';
+
 import 'package:cloud_board/src/app/feature/entitlement/presentation/controllers/entitlement_controller.dart';
 import 'package:cloud_board/src/app/feature/operations/domain/standby_branding.dart';
 import 'package:cloud_board/src/app/feature/operations/presentation/widgets/branding_plan_notice.dart';
@@ -25,26 +28,51 @@ class StandbySettingsScreen extends ConsumerWidget {
   const StandbySettingsScreen({super.key, required this.guard});
   final ExitGuard guard;
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ref
-      .watch(brandTemplateProvider)
-      .when(
-        loading: () =>
-            const Scaffold(body: Center(child: CircularProgressIndicator())),
-        error: (e, _) => Scaffold(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scope = Firebase.apps.isEmpty
+        ? null
+        : ref.watch(accountOwnerIdProvider).unwrapPrevious();
+    final owner = scope?.value;
+    if (Firebase.apps.isNotEmpty) {
+      final identity = ref.watch(firebaseAccountUserProvider).unwrapPrevious();
+      if (identity.isLoading || scope?.isLoading == true) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      if (identity.value?.isAnonymous != false ||
+          identity.value?.uid != owner) {
+        return Scaffold(
           appBar: AppBar(title: const Text('대기 화면 설정')),
-          body: Center(child: Text('설정을 불러오지 못했습니다: $e')),
-        ),
-        data: (brand) => _StandbyEditor(initial: brand, guard: guard),
-      );
+          body: const Center(child: Text('센터 관리 계정으로 로그인해 주세요.')),
+        );
+      }
+    }
+    return ref
+        .watch(brandTemplateProvider)
+        .unwrapPrevious()
+        .when(
+          loading: () =>
+              const Scaffold(body: Center(child: CircularProgressIndicator())),
+          error: (e, _) => Scaffold(
+            appBar: AppBar(title: const Text('대기 화면 설정')),
+            body: Center(child: Text('설정을 불러오지 못했습니다: $e')),
+          ),
+          data: (brand) => _StandbyEditor(
+            key: ValueKey(owner),
+            initial: brand,
+            guard: guard,
+          ),
+        );
+  }
 }
 
 class _StandbyEditor extends HookConsumerWidget {
-  const _StandbyEditor({required this.initial, required this.guard});
+  const _StandbyEditor({super.key, required this.initial, required this.guard});
   final BrandTemplate initial;
   final ExitGuard guard;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final draft = useState(initial);
+    final actions = ref.watch(storeOperationsActionControllerProvider.notifier);
     final plan = ref.watch(planAccessProvider).value;
     final previewNow = useState(DateTime.now());
     useEffect(() {
@@ -57,16 +85,47 @@ class _StandbyEditor extends HookConsumerWidget {
     final keys = useState(
       List.generate(initial.promotionImageUrls.length, (_) => UniqueKey()),
     );
-    final minutes = useState(
-      List.generate(
-        initial.promotionImageUrls.length,
-        (i) => '${standbyMinutes(initial, i)}',
-      ),
+    List<int> legacyMinutes(BrandTemplate brand) => List.generate(
+      brand.promotionImageUrls.length,
+      (i) => standbyMinutes(brand, i),
     );
+    String durationText(BrandTemplate brand) {
+      if (brand.promotionDurationSeconds case final value?) return '$value';
+      final saved = legacyMinutes(brand).toSet();
+      if (saved.isEmpty) return '60';
+      return saved.length == 1 ? '${saved.single * 60}' : '';
+    }
+
+    final duration = useTextEditingController(text: durationText(initial));
+    String? durationError(String? text) {
+      if (text?.trim().isEmpty == true && durationText(initial).isEmpty) {
+        return null;
+      }
+      final seconds = int.tryParse(text?.trim() ?? '');
+      return seconds != null && seconds >= 1 && seconds <= 86400
+          ? null
+          : '1~86400초로 입력해 주세요.';
+    }
+
     final dirty = useState(false);
     final busy = useState(false);
     final error = useState<String?>(null);
     final form = useMemoized(() => GlobalKey<FormState>());
+    List<bool> flags() => List.generate(
+      draft.value.promotionImageUrls.length,
+      (i) => standbyImageEnabled(draft.value, i),
+    );
+    useEffect(() {
+      if (!dirty.value && !busy.value && draft.value != initial) {
+        draft.value = initial;
+        keys.value = List.generate(
+          initial.promotionImageUrls.length,
+          (_) => UniqueKey(),
+        );
+        duration.text = durationText(initial);
+      }
+      return null;
+    }, [initial]);
     if (brandingLocked(plan)) {
       return Scaffold(
         appBar: AppBar(title: const Text('대기 화면 설정')),
@@ -101,9 +160,9 @@ class _StandbyEditor extends HookConsumerWidget {
         if (!context.mounted || sources.isEmpty) return;
         draft.value = draft.value.copyWith(
           promotionImageUrls: [...draft.value.promotionImageUrls, ...sources],
+          promotionEnabled: [...flags(), ...sources.map((_) => true)],
         );
         keys.value = [...keys.value, ...sources.map((_) => UniqueKey())];
-        minutes.value = [...minutes.value, ...sources.map((_) => '1')];
         dirty.value = true;
       } catch (e) {
         if (context.mounted) error.value = '이미지를 불러오지 못했습니다: $e';
@@ -112,27 +171,32 @@ class _StandbyEditor extends HookConsumerWidget {
 
     Future<void> save() async {
       if (!form.currentState!.validate()) return;
+      final invalidDuration = durationError(duration.text);
+      if (invalidDuration != null) {
+        error.value = invalidDuration;
+        return;
+      }
       busy.value = true;
       error.value = null;
       // Only update fields owned by this page, preserving other brand edits.
       final latest = ref.read(brandTemplateProvider).value ?? initial;
-      final success = await ref
-          .read(storeOperationsActionControllerProvider.notifier)
-          .saveBrandTemplate(
-            latest.copyWith(
-              storeName: draft.value.storeName,
-              standbyMessage: draft.value.standbyMessage,
-              standbyFullscreen: draft.value.standbyFullscreen,
-              standbyShowText: draft.value.standbyShowText,
-              standbyTextColor: draft.value.standbyTextColor,
-              standbyBackgroundColor: draft.value.standbyBackgroundColor,
-              standbyTextPosition: draft.value.standbyTextPosition,
-              promotionImageUrls: draft.value.promotionImageUrls,
-              promotionDurationMinutes: minutes.value.map(int.parse).toList(),
-              standbyTransition: draft.value.standbyTransition,
-              standbyImageFit: draft.value.standbyImageFit,
-            ),
-          );
+      final success = await actions.saveBrandTemplate(
+        latest.copyWith(
+          storeName: draft.value.storeName,
+          standbyMessage: draft.value.standbyMessage,
+          standbyFullscreen: draft.value.standbyFullscreen,
+          standbyShowText: draft.value.standbyShowText,
+          standbyTextColor: draft.value.standbyTextColor,
+          standbyBackgroundColor: draft.value.standbyBackgroundColor,
+          standbyTextPosition: draft.value.standbyTextPosition,
+          promotionImageUrls: draft.value.promotionImageUrls,
+          promotionEnabled: draft.value.promotionEnabled,
+          promotionDurationSeconds: draft.value.promotionDurationSeconds,
+          promotionDurationMinutes: draft.value.promotionDurationMinutes,
+          standbyTransition: draft.value.standbyTransition,
+          standbyImageFit: draft.value.standbyImageFit,
+        ),
+      );
       if (!context.mounted) return;
       busy.value = false;
       if (!success) {
@@ -168,7 +232,7 @@ class _StandbyEditor extends HookConsumerWidget {
                   padding: const EdgeInsets.all(24),
                   children: [
                     const Text(
-                      '등록 순서대로 반복 재생합니다. 이미지가 없거나 모두 불러올 수 없으면 기본 대기 화면을 표시합니다.',
+                      '켠 이미지를 등록 순서대로 재생합니다. 표시할 이미지가 없으면 기본 대기 화면을 표시합니다.',
                     ),
                     const SizedBox(height: 12),
                     ClipRRect(
@@ -321,6 +385,27 @@ class _StandbyEditor extends HookConsumerWidget {
                       },
                     ),
                     const SizedBox(height: 20),
+                    TextFormField(
+                      controller: duration,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: '이미지 공통 표시 시간 (초)',
+                        suffixText: '초',
+                        helperText: durationText(initial).isEmpty
+                            ? '공통 시간을 입력할 때까지 기존 이미지별 시간을 사용합니다.'
+                            : null,
+                      ),
+                      validator: durationError,
+                      onChanged: (v) {
+                        if (durationError(v) == null) {
+                          draft.value = draft.value.copyWith(
+                            promotionDurationSeconds: int.tryParse(v.trim()),
+                          );
+                        }
+                        dirty.value = true;
+                      },
+                    ),
+                    const SizedBox(height: 20),
                     ReorderableListView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
@@ -328,15 +413,18 @@ class _StandbyEditor extends HookConsumerWidget {
                       itemCount: keys.value.length,
                       onReorderItem: (oldIndex, newIndex) {
                         final images = [...draft.value.promotionImageUrls];
-                        final times = [...minutes.value];
+                        final enabled = flags();
+                        enabled.insert(newIndex, enabled.removeAt(oldIndex));
+                        final times = legacyMinutes(draft.value);
                         final ids = [...keys.value];
                         images.insert(newIndex, images.removeAt(oldIndex));
                         times.insert(newIndex, times.removeAt(oldIndex));
                         ids.insert(newIndex, ids.removeAt(oldIndex));
                         draft.value = draft.value.copyWith(
                           promotionImageUrls: images,
+                          promotionEnabled: enabled,
+                          promotionDurationMinutes: times,
                         );
-                        minutes.value = times;
                         keys.value = ids;
                         dirty.value = true;
                       },
@@ -356,6 +444,24 @@ class _StandbyEditor extends HookConsumerWidget {
                                     ),
                                   ),
                                   Expanded(child: Text('이미지 ${i + 1}')),
+                                  Semantics(
+                                    label: '이미지 ${i + 1} 사용',
+                                    child: Switch(
+                                      key: ValueKey('standby-enabled-$i'),
+                                      value: standbyImageEnabled(
+                                        draft.value,
+                                        i,
+                                      ),
+                                      onChanged: (flag) {
+                                        final enabled = flags();
+                                        enabled[i] = flag;
+                                        draft.value = draft.value.copyWith(
+                                          promotionEnabled: enabled,
+                                        );
+                                        dirty.value = true;
+                                      },
+                                    ),
+                                  ),
                                   IconButton(
                                     tooltip: '이미지 삭제',
                                     icon: const Icon(Icons.delete_outline),
@@ -365,9 +471,11 @@ class _StandbyEditor extends HookConsumerWidget {
                                       ]..removeAt(i);
                                       draft.value = draft.value.copyWith(
                                         promotionImageUrls: images,
+                                        promotionEnabled: flags()..removeAt(i),
+                                        promotionDurationMinutes: legacyMinutes(
+                                          draft.value,
+                                        )..removeAt(i),
                                       );
-                                      minutes.value = [...minutes.value]
-                                        ..removeAt(i);
                                       keys.value = [...keys.value]..removeAt(i);
                                       dirty.value = true;
                                     },
@@ -381,27 +489,6 @@ class _StandbyEditor extends HookConsumerWidget {
                                   source: draft.value.promotionImageUrls[i],
                                   fit: BoxFit.contain,
                                 ),
-                              ),
-                              const SizedBox(height: 12),
-                              TextFormField(
-                                initialValue: minutes.value[i],
-                                keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                  labelText: '표시 시간 (분)',
-                                  suffixText: '분',
-                                ),
-                                validator: (v) {
-                                  final n = int.tryParse(v ?? '');
-                                  return n != null && n >= 1 && n <= 1440
-                                      ? null
-                                      : '1~1440분으로 입력해 주세요.';
-                                },
-                                onChanged: (v) {
-                                  final times = [...minutes.value];
-                                  times[i] = v;
-                                  minutes.value = times;
-                                  dirty.value = true;
-                                },
                               ),
                             ],
                           ),

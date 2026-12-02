@@ -44,6 +44,8 @@ import 'package:cloud_board/src/app/feature/workouts/presentation/widgets/workou
 import 'package:cloud_board/src/app/feature/workouts/presentation/widgets/home_workout_thumbnail.dart';
 import 'package:cloud_board/src/app/feature/workouts/presentation/services/home_thumbnail_loader.dart';
 
+import 'package:cloud_board/src/app/feature/workouts/presentation/controllers/workout_pins_controller.dart';
+
 class WorkoutListScreen extends StatelessWidget {
   const WorkoutListScreen({super.key});
 
@@ -87,7 +89,23 @@ class WorkoutListBody extends HookConsumerWidget {
     final reveal = AppMotion.reduced(context)
         ? const AlwaysStoppedAnimation<double>(1)
         : loading.reveal;
-    final items = workouts.value ?? const <WorkoutSummary>[];
+    final catalogItems = workouts.value ?? const <WorkoutSummary>[];
+    final manager = ref.watch(workoutPinOwnerProvider);
+    final pinState = owner != null && owner == manager
+        ? ref.watch(pinnedWorkoutsProvider(owner))
+        : null;
+    final pins = pinState?.value ?? const <WorkoutSummary>[];
+    final pinIds = useMemoized(() => pins.map((item) => item.id).toSet(), [
+      pins,
+    ]);
+    final items = useMemoized(() {
+      if (pins.isEmpty) return catalogItems;
+      final controller = ref.read(workoutControllerProvider.notifier);
+      return [
+        ...pins.where((pin) => !controller.locallyRemoved(pin.id)),
+        ...catalogItems.where((item) => !pinIds.contains(item.id)),
+      ];
+    }, [catalogItems, pins]);
     final folderMenu = useMemoized(shadcn.ShadPopoverController.new);
     useEffect(() => folderMenu.dispose, [folderMenu]);
     useListenable(folderMenu);
@@ -209,7 +227,13 @@ class WorkoutListBody extends HookConsumerWidget {
     final needsPage =
         catalog.hasMore && !catalog.loading && catalog.error == null;
     Future<void> nextPage() async {
-      if (hasLocalNext) {
+      final nextStart = (currentPage + 1) * workoutCatalogPageSize;
+      final nextEnd = nextStart + workoutCatalogPageSize;
+      if (hasLocalNext &&
+          (filtered.length >= nextEnd ||
+              !needsPage ||
+              query.isNotEmpty ||
+              folder != null)) {
         changePage(currentPage + 1);
         return;
       }
@@ -218,14 +242,21 @@ class WorkoutListBody extends HookConsumerWidget {
         final controller = ref.read(workoutControllerProvider.notifier);
         // Local deletions may have shortened the loaded window.
         var count = filtered.length;
-        while (count <= (currentPage + 1) * workoutCatalogPageSize) {
+        while (count < nextEnd &&
+            ref.read(workoutCatalogStatusProvider).hasMore) {
           await controller.loadMore();
           if (!context.mounted || request != navigation.value) return;
-          count = ref.read(workoutControllerProvider).value?.length ?? 0;
+          final loaded =
+              ref.read(workoutControllerProvider).value ??
+              const <WorkoutSummary>[];
+          count = {
+            ...loaded.map((item) => item.id),
+            ...pinIds,
+          }.where((id) => !controller.locallyRemoved(id)).length;
           final status = ref.read(workoutCatalogStatusProvider);
           if (!status.hasMore || status.error != null) break;
         }
-        if (count > (currentPage + 1) * workoutCatalogPageSize) {
+        if (count > nextStart) {
           changePage(currentPage + 1);
         }
       } catch (_) {
@@ -474,6 +505,14 @@ class WorkoutListBody extends HookConsumerWidget {
                                     const SizedBox(height: 28),
                                   ],
                                   if (!searching) const FirstClassHomeCard(),
+                                  if (pinState?.hasError == true)
+                                    TextButton.icon(
+                                      onPressed: () => ref.invalidate(
+                                        pinnedWorkoutsProvider(owner!),
+                                      ),
+                                      icon: const Icon(Icons.refresh),
+                                      label: const Text('고정 목록 다시 불러오기'),
+                                    ),
                                   _WorkoutHeader(
                                     compact: compactHeight,
                                     count: workouts.hasValue
@@ -625,6 +664,17 @@ class WorkoutListBody extends HookConsumerWidget {
                                 ),
                                 sliver: _WorkoutList(
                                   items: visibleItems,
+                                  pinIds: pinIds,
+                                  manager: pinState?.hasValue == true
+                                      ? manager
+                                      : null,
+                                  onPinned: () {
+                                    if (context.mounted &&
+                                        ref.read(workoutPinOwnerProvider) ==
+                                            owner) {
+                                      changePage(0);
+                                    }
+                                  },
                                   isBusy: isBusy,
                                   scope: (query, folder, mode, page.value),
                                 ),
@@ -810,10 +860,16 @@ class _DisplayStatus extends ConsumerWidget {
 class _WorkoutList extends StatelessWidget {
   const _WorkoutList({
     required this.items,
+    required this.pinIds,
+    required this.manager,
+    required this.onPinned,
     required this.isBusy,
     required this.scope,
   });
   final List<WorkoutSummary> items;
+  final Set<String> pinIds;
+  final String? manager;
+  final VoidCallback onPinned;
   final bool isBusy;
   final Object scope;
   @override
@@ -824,13 +880,28 @@ class _WorkoutList extends StatelessWidget {
     scope: scope,
     itemBuilder: (_, item) => Padding(
       padding: EdgeInsets.zero,
-      child: _WorkoutRow(workout: item, isBusy: isBusy),
+      child: _WorkoutRow(
+        workout: item,
+        isBusy: isBusy,
+        pinned: pinIds.contains(item.id),
+        manager: manager,
+        onPinned: onPinned,
+      ),
     ),
   );
 }
 
 class _WorkoutRow extends ConsumerWidget {
-  const _WorkoutRow({required this.workout, required this.isBusy});
+  const _WorkoutRow({
+    required this.workout,
+    required this.isBusy,
+    required this.pinned,
+    required this.manager,
+    required this.onPinned,
+  });
+  final bool pinned;
+  final String? manager;
+  final VoidCallback onPinned;
   final WorkoutSummary workout;
   final bool isBusy;
   @override
@@ -856,7 +927,7 @@ class _WorkoutRow extends ConsumerWidget {
           ),
         );
         final metadata = Text(
-          '${workout.folder.isEmpty ? '폴더 없음' : workout.folder} · ${workout.moduleCount}개 슬라이드',
+          '${pinned ? '고정 · ' : ''}${workout.folder.isEmpty ? '폴더 없음' : workout.folder} · ${workout.moduleCount}개 슬라이드',
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
@@ -888,6 +959,10 @@ class _WorkoutRow extends ConsumerWidget {
           onTap: isBusy
               ? null
               : () {
+                  if (pinned) {
+                    _playWorkout(context, ref, workout);
+                    return;
+                  }
                   if (editBlocked != null) {
                     ScaffoldMessenger.of(context)
                         .showSnackBar(SnackBar(content: Text(editBlocked)));
@@ -918,6 +993,9 @@ class _WorkoutRow extends ConsumerWidget {
           workout: workout,
           isBusy: isBusy,
           compact: true,
+          pinned: pinned,
+          manager: manager,
+          onPinned: onPinned,
         );
         return Container(
           padding: const EdgeInsets.symmetric(vertical: 18),
@@ -1044,16 +1122,22 @@ class _EmptyWorkouts extends StatelessWidget {
   );
 }
 
-enum _WorkoutAction { edit, duplicate, delete }
+enum _WorkoutAction { pin, edit, duplicate, delete }
 
 class _WorkoutActions extends ConsumerWidget {
   const _WorkoutActions({
     required this.workout,
     required this.isBusy,
     this.compact = false,
+    required this.pinned,
+    required this.manager,
+    required this.onPinned,
   });
 
   final bool compact;
+  final String? manager;
+  final bool pinned;
+  final VoidCallback onPinned;
 
   final WorkoutSummary workout;
   final bool isBusy;
@@ -1072,7 +1156,7 @@ class _WorkoutActions extends ConsumerWidget {
           enabled: workout.moduleCount > 0 && !isBusy,
           onPressed: workout.moduleCount == 0 || isBusy
               ? null
-              : () => _play(context, ref),
+              : () => _playWorkout(context, ref, workout),
           child: const Icon(
             Icons.play_arrow_rounded,
             size: 26,
@@ -1096,6 +1180,15 @@ class _WorkoutActions extends ConsumerWidget {
         enabled: !isBusy,
         onSelected: (action) => _handleAction(context, ref, action),
         itemBuilder: (_) => [
+          if (manager != null)
+            PopupMenuItem(
+              value: _WorkoutAction.pin,
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.push_pin_outlined),
+                title: Text(pinned ? '홈 고정 해제' : '홈 상단에 고정'),
+              ),
+            ),
           PopupMenuItem(
             value: _WorkoutAction.edit,
             enabled:
@@ -1138,48 +1231,12 @@ class _WorkoutActions extends ConsumerWidget {
     ],
   );
 
-  Future<Workout?> _detail(BuildContext context, WidgetRef ref) async {
-    // The app owns action feedback; avoid a second local error SnackBar.
-    // A new tap after failure must make a fresh request, not reuse AsyncError.
-    if (ref.read(workoutDetailProvider(workout.id)).hasError) {
-      ref.invalidate(workoutDetailProvider(workout.id));
-    }
-    return ref
-        .read(workoutActionControllerProvider.notifier)
-        .prepare(workout.id);
-  }
-
-  Future<void> _play(BuildContext context, WidgetRef ref) async {
-    final detail = await _detail(context, ref);
-    if (detail == null || !context.mounted) return;
-    final selection = await showWorkoutPreflight(context, detail);
-    if (selection == null || !context.mounted) return;
-    if (selection.localOnly) {
-      await context.push('/player/${workout.id}');
-      return;
-    }
-    final steps = buildPlayerSteps(detail);
-    if (steps.isEmpty) return;
-    final sessionId = await ref
-        .read(playbackActionControllerProvider.notifier)
-        .start(
-          workout: detail,
-          targetDeviceIds: selection.targetDeviceIds,
-          preparationProof: selection.preparation,
-          stepIndex: 0,
-          durationMs: steps.first.duration * 1000,
-        );
-    if (sessionId != null && context.mounted) {
-      context.push('/player/${workout.id}?session=$sessionId');
-    }
-  }
-
   Future<void> _handleAction(
     BuildContext context,
     WidgetRef ref,
     _WorkoutAction action,
   ) async {
-    if (action != _WorkoutAction.duplicate) {
+    if (action == _WorkoutAction.edit || action == _WorkoutAction.delete) {
       final reason = workoutEditBlockReason(
         ref.read(activePlaybackSessionProvider),
         workout.id,
@@ -1191,6 +1248,13 @@ class _WorkoutActions extends ConsumerWidget {
       }
     }
     switch (action) {
+      case _WorkoutAction.pin:
+        final owner = manager;
+        if (owner == null || ref.read(workoutPinOwnerProvider) != owner) return;
+        final success = await ref
+            .read(workoutActionControllerProvider.notifier)
+            .setPinned(owner, workout.id, !pinned);
+        if (success && !pinned) onPinned();
       case _WorkoutAction.edit:
         context.push('/editor/${workout.id}');
       case _WorkoutAction.duplicate:
@@ -1198,7 +1262,7 @@ class _WorkoutActions extends ConsumerWidget {
             !context.mounted) {
           return;
         }
-        final detail = await _detail(context, ref);
+        final detail = await _detail(context, ref, workout);
         if (detail == null || !context.mounted) return;
         await ref
             .read(workoutActionControllerProvider.notifier)
@@ -1233,5 +1297,47 @@ class _WorkoutActions extends ConsumerWidget {
               .delete(workout.id);
         }
     }
+  }
+}
+
+Future<Workout?> _detail(
+  BuildContext context,
+  WidgetRef ref,
+  WorkoutSummary workout,
+) async {
+  // The app owns action feedback; avoid a second local error SnackBar.
+  // A new tap after failure must make a fresh request, not reuse AsyncError.
+  if (ref.read(workoutDetailProvider(workout.id)).hasError) {
+    ref.invalidate(workoutDetailProvider(workout.id));
+  }
+  return ref.read(workoutActionControllerProvider.notifier).prepare(workout.id);
+}
+
+Future<void> _playWorkout(
+  BuildContext context,
+  WidgetRef ref,
+  WorkoutSummary workout,
+) async {
+  final detail = await _detail(context, ref, workout);
+  if (detail == null || !context.mounted) return;
+  final selection = await showWorkoutPreflight(context, detail);
+  if (selection == null || !context.mounted) return;
+  if (selection.localOnly) {
+    await context.push('/player/${workout.id}');
+    return;
+  }
+  final steps = buildPlayerSteps(detail);
+  if (steps.isEmpty) return;
+  final sessionId = await ref
+      .read(playbackActionControllerProvider.notifier)
+      .start(
+        workout: detail,
+        targetDeviceIds: selection.targetDeviceIds,
+        preparationProof: selection.preparation,
+        stepIndex: 0,
+        durationMs: steps.first.duration * 1000,
+      );
+  if (sessionId != null && context.mounted) {
+    context.push('/player/${workout.id}?session=$sessionId');
   }
 }
