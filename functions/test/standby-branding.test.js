@@ -156,3 +156,27 @@ test('explicit demo HTTP gateway accepted only with trusted local context and Pr
   await assert.rejects(saveBrandConfig(f.db,f.realtime,{auth:{uid:'owner'},data:{brand:custom}},now),
     error=>error.code==='permission-denied' && error.message.includes('Premium') && !error.message.includes('Plus'));
 });
+
+test('common seconds and image switches survive an installed editor reorder and project only enabled images', async () => {
+  const [a,b] = ['https://example.org/a','https://example.org/b'];
+  const old = {...custom,promotionImageUrls:[a,b],promotionDurationMinutes:[2,3]};
+  const brand = {...old,promotionEnabled:[true,false],promotionDurationSeconds:10};
+  const f = fake(entitlement('premium'));
+  const save = data => saveBrandConfig(f.db,f.realtime,{auth:{uid:'owner'},data},now);
+  await save({ownerId:'owner',brand});
+  assert.deepEqual(f.read().brandConfig,brand);
+  assert.deepEqual(f.read().brand.promotionImageUrls,[a]);
+  assert.deepEqual(f.read().brand.promotionDurationSeconds,10);
+  await save({brand:{...old,promotionImageUrls:[b,a],promotionDurationMinutes:[3,2]}});
+  assert.deepEqual(f.read().brandConfig.promotionEnabled,[false,true]);
+  assert.deepEqual(f.read().brandConfig.promotionDurationSeconds,10);
+  assert.deepEqual(f.read().brand.promotionDurationMinutes,[2]);
+  await assert.rejects(save({ownerId:'foreign',brand}),{code:'permission-denied'});
+  for (const patch of [{promotionEnabled:[false]}, {promotionDurationSeconds:0},
+    {promotionDurationSeconds:86401}, {promotionDurationSeconds:1.5}]) {
+    await assert.rejects(save({brand:{...brand,...patch}}),{code:'invalid-argument'});
+  }
+  await save({brand:{...brand,promotionEnabled:[false,false]}});
+  assert.deepEqual(f.read().brand.promotionImageUrls,[]);
+  assert.deepEqual(f.read().brandConfig.promotionImageUrls,[a,b]);
+});

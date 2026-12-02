@@ -20,14 +20,23 @@ class StandbySlideshow extends HookWidget {
   Widget build(BuildContext context) {
     final failed = useState<Set<int>>({});
     final offsetMs = useState(0);
-    useEffect(() {
-      failed.value = {};
-      offsetMs.value = 0;
-      return null;
-    }, [brand.promotionImageUrls, brand.promotionDurationMinutes]);
+    useEffect(
+      () {
+        failed.value = {};
+        offsetMs.value = 0;
+        return null;
+      },
+      [
+        brand.promotionImageUrls,
+        brand.promotionDurationMinutes,
+        brand.promotionEnabled,
+        brand.promotionDurationSeconds,
+      ],
+    );
     final index = standbyImageIndex(
       brand,
-      now.add(Duration(milliseconds: offsetMs.value)),
+      now,
+      rotationOffsetMs: offsetMs.value,
       failed: failed.value,
     );
     final child = index == null
@@ -48,14 +57,16 @@ class StandbySlideshow extends HookWidget {
                     for (var distance = 1; distance <= count; distance++) {
                       final next = (index + distance) % count;
                       if (errors.contains(next) ||
+                          !standbyImageEnabled(brand, next) ||
                           brand.promotionImageUrls[next].isEmpty) {
                         continue;
                       }
                       var prefixMs = 0;
                       for (var i = 0; i < next; i++) {
                         if (!errors.contains(i) &&
+                            standbyImageEnabled(brand, i) &&
                             brand.promotionImageUrls[i].isNotEmpty) {
-                          prefixMs += standbyMinutes(brand, i) * 60000;
+                          prefixMs += standbySeconds(brand, i) * 1000;
                         }
                       }
                       offsetMs.value = prefixMs - now.millisecondsSinceEpoch;

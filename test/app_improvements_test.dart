@@ -787,6 +787,54 @@ void main() {
     },
   );
 
+  test('shared seconds rotate enabled images at exact boundaries and preserve original minutes', () {
+    final brand = BrandTemplate.initial().copyWith(
+      promotionImageUrls: ['a', 'b', 'c'],
+      promotionDurationMinutes: [1, 2, 3],
+      promotionEnabled: [true, false, true],
+      promotionDurationSeconds: 10,
+    );
+    int? at(int ms, BrandTemplate value) => standbyImageIndex(
+      value,
+      DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true),
+    );
+    expect(
+      [
+        at(0, brand),
+        at(9999, brand),
+        at(10000, brand),
+        at(19999, brand),
+        at(20000, brand),
+      ],
+      [0, 0, 2, 2, 0],
+    );
+    expect(
+      at(10000, brand.copyWith(promotionEnabled: [false, false, true])),
+      2,
+    );
+    expect(
+      at(10000, brand.copyWith(promotionEnabled: [false, false, false])),
+      isNull,
+    );
+    final reopened = BrandTemplateModel.fromJson(
+      BrandTemplateModel.fromEntity(brand).toJson(),
+    ).toEntity();
+    expect(reopened, brand);
+    final legacy = reopened.copyWith(
+      promotionDurationSeconds: null,
+      promotionEnabled: [],
+    );
+    expect(
+      [
+        at(59999, legacy),
+        at(60000, legacy),
+        at(179999, legacy),
+        at(180000, legacy),
+      ],
+      [0, 1, 1, 2],
+    );
+  });
+
   for (final fit in StandbyImageFit.values) {
     testWidgets('standby uses persisted $fit image fit', (tester) async {
       await tester.pumpWidget(
@@ -1649,6 +1697,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('화면 꽉 채우기 (일부 잘릴 수 있음)').last);
       await tester.pumpAndSettle();
+      final interval = find.widgetWithText(TextFormField, '이미지 공통 표시 시간 (초)');
+      await scrollTo(tester, interval);
+      await tester.enterText(interval, '7');
+      final secondSwitch = find.byKey(const ValueKey('standby-enabled-1'));
+      await scrollTo(tester, secondSwitch);
+      await tester.tap(secondSwitch);
+      await tester.pumpAndSettle();
       tester
           .widget<ReorderableListView>(find.byType(ReorderableListView))
           .onReorderItem!(0, 1);
@@ -1670,6 +1725,9 @@ void main() {
       await tester.tap(save);
       await tester.pumpAndSettle();
       expect(saved.single.promotionDurationMinutes, [3, 1]);
+      expect(saved.single.promotionDurationSeconds, 7);
+      expect(saved.single.promotionEnabled, [false, true]);
+      expect(saved.single.promotionImageUrls, [pixel, pixel]);
       expect(saved.single.standbyImageFit, StandbyImageFit.cover);
       expect(find.textContaining('변경사항은 유지됩니다'), findsOneWidget);
       final retry = find.widgetWithText(FilledButton, '다시 저장');

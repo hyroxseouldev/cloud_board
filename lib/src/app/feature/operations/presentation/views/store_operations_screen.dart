@@ -203,6 +203,8 @@ class _BrandSettingsTab extends HookConsumerWidget {
                     _StandbyPreview(
                       template: value.copyWith(
                         promotionImageUrls: settings.value!.promotionImageUrls,
+                        promotionEnabled: settings.value!.promotionEnabled,
+                        promotionDurationSeconds: settings.value!.promotionDurationSeconds,
                         promotionDurationMinutes:
                             settings.value!.promotionDurationMinutes,
                         standbyTransition: settings.value!.standbyTransition,
@@ -384,6 +386,8 @@ class _BrandSettingsTab extends HookConsumerWidget {
                                   value;
                               final updated = value.copyWith(
                                 promotionImageUrls: latest.promotionImageUrls,
+                                promotionEnabled: latest.promotionEnabled,
+                                promotionDurationSeconds: latest.promotionDurationSeconds,
                                 promotionDurationMinutes:
                                     latest.promotionDurationMinutes,
                                 standbyTransition: latest.standbyTransition,

@@ -13,6 +13,8 @@ import 'package:cloud_board/src/app/feature/operations/presentation/widgets/stan
 
 import 'package:cloud_board/src/app/feature/operations/domain/entities/store_operations.dart';
 
+import 'package:cloud_board/src/app/feature/operations/domain/standby_rotation.dart';
+
 class StoreWelcomeBoard extends StatelessWidget {
   const StoreWelcomeBoard({
     super.key,
@@ -33,7 +35,7 @@ class StoreWelcomeBoard extends StatelessWidget {
   final bool showProductLogo;
 
   static Color canvasColor(BrandTemplate brand) =>
-      brand.standbyFullscreen && brand.promotionImageUrls.isNotEmpty
+      brand.standbyFullscreen && hasEnabledStandbyImages(brand)
       ? Color(brand.standbyBackgroundColor)
       : const Color(0xFFF7F5EF);
   final DisplayPreferences displayPreferences;
@@ -126,7 +128,7 @@ class StoreWelcomeBoard extends StatelessWidget {
   Widget _buildBoard(BuildContext context) {
     final clock =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-    if (brand.standbyFullscreen && brand.promotionImageUrls.isNotEmpty) {
+    if (brand.standbyFullscreen && hasEnabledStandbyImages(brand)) {
       final adjusted = preferences.enabled
           ? brand.copyWith(
               standbyImageFit: preferences.cover
