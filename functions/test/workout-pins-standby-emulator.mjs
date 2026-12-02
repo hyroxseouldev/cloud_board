@@ -92,4 +92,3 @@ try {
 } finally {
   await deleteApp(app);
 }
-
