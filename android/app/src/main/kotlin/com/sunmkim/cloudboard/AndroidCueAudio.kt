@@ -87,6 +87,17 @@ internal class AndroidCueAudio(private val context: Context, messenger: BinaryMe
         try {
             when (call.method) {
                 "prepare" -> { prepare(call, result); return }
+                "preview" -> {
+                    val key = requireNotNull(call.argument<String>("key"))
+                    val volume = requireNotNull(call.argument<Number>("volume")).toFloat().coerceIn(0f, 1f)
+                    require(foreground && activeOwner == null && !focusBlocked &&
+                        System.currentTimeMillis() < requireNotNull(call.argument<Number>("expiresAt")).toLong())
+                    val sample = requireNotNull(samples[key])
+                    // Same output attributes as the class, without acquiring focus,
+                    // activating a queue owner, or adding a scheduled event.
+                    stream = pool.play(sample, volume, volume, 1, 0, 1f)
+                    require(stream != 0) { "Preview unavailable" }
+                }
                 "activate" -> {
                     val owner = requireNotNull(call.argument<String>("owner"))
                     val preserve = playingTerminal && playingCueId == call.argument<String>("terminalCueId")
@@ -139,10 +150,11 @@ internal class AndroidCueAudio(private val context: Context, messenger: BinaryMe
 
     private fun prepare(call: MethodCall, result: MethodChannel.Result) {
         val key = requireNotNull(call.argument<String>("key"))
-        require(key.matches(Regex("[A-Za-z]+:(tick|start)")))
+        require(key.matches(Regex("[A-Za-z]+:(tick|start)[12]?")))
         if (samples.containsKey(key)) { reply(result); return }
         loading.values.firstOrNull { it.key == key }?.let { it.replies.add(result); return }
-        require(samples.size + loading.size < 20)
+        // Nine non-silent cues, each with start/tick and three bounded masters.
+        require(samples.size + loading.size < 54)
         val wav = requireNotNull(call.argument<ByteArray>("wav"))
         require(wav.size in 44..1_048_576 && String(wav, 0, 4, Charsets.US_ASCII) == "RIFF" &&
             String(wav, 8, 4, Charsets.US_ASCII) == "WAVE")

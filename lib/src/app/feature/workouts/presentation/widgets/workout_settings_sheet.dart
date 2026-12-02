@@ -1,4 +1,6 @@
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_preferences.dart';
+import 'package:cloud_board/src/app/feature/workouts/domain/entities/cue_volume.dart';
+import 'package:cloud_board/src/app/feature/workouts/presentation/widgets/tv_cue_preview_dialog.dart';
 
 import 'package:cloud_board/src/app/feature/workouts/presentation/widgets/workout_countdown.dart';
 import 'package:cloud_board/src/app/core/widgets/app_dropdown_form_field.dart';
@@ -249,25 +251,68 @@ class _SoundSettingsSection extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 20),
-        const _FieldLabel('볼륨'),
+        const _FieldLabel('신호음 크기'),
         Row(
           children: [
-            const Icon(Icons.volume_down_rounded, size: 20),
             Expanded(
-              child: Slider(
-                key: const ValueKey('sound-volume'),
-                semanticFormatterCallback: (value) =>
-                    '볼륨 ${(value * 100).round()}%',
-                value: workout.soundVolume.clamp(0, 1),
-                divisions: 10,
-                label: '${(workout.soundVolume * 100).round()}%',
-                onChanged: (value) =>
-                    onChanged(workout.copyWith(soundVolume: value)),
+              child: Column(
+                children: [
+                  Slider(
+                    key: const ValueKey('sound-volume'),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    semanticFormatterCallback: (value) =>
+                        '신호음 ${(value * 100).round()}%',
+                    value: workout.soundVolume.clamp(0, CueVolume.max),
+                    max: CueVolume.max,
+                    divisions: 12,
+                    label: '${(workout.soundVolume * 100).round()}%',
+                    onChanged: (value) =>
+                        onChanged(workout.copyWith(soundVolume: value)),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Align(
+                      alignment: const FractionalOffset(1 / CueVolume.max, .5),
+                      child: Container(
+                        width: 2,
+                        height: 8,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             SizedBox(
               width: 44,
               child: Text('${(workout.soundVolume * 100).round()}%'),
+            ),
+          ],
+        ),
+        const Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [Text('음소거'), Text('기존 최대 100%'), Text('더 크게')],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => TvCuePreviewDialog(
+                  sound: workout.workStartSound,
+                  volume: workout.soundVolume,
+                ),
+              ),
+              icon: const Icon(Icons.tv),
+              label: const Text('TV에서 미리 듣기'),
+            ),
+            TextButton(
+              onPressed: workout.soundVolume == 1
+                  ? null
+                  : () => onChanged(workout.copyWith(soundVolume: 1)),
+              child: const Text('신호음 기본값 복원'),
             ),
           ],
         ),

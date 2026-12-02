@@ -36,6 +36,9 @@ test('server workout validation rejects bad ownership and timing before admissio
   const workout = {id:'w',ownerId:'owner',author:{id:'owner',displayName:'Coach'},name:'Test',folder:'',brandL:'',brandR:'',createdAt:1,updatedAt:2,
     modules:[{id:'module1',name:'Work',text:'',beep:true,coverImage:false,workSeconds:5,restSeconds:0,sets:1,imageUrl:''}]};
   assert.equal(validateAdmissionWorkout(workout,'owner').length,1);
+  assert.equal(validateAdmissionWorkout({...workout, soundVolume:1, cueBoost:2}, 'owner').length,1);
+  assert.throws(() => validateAdmissionWorkout({...workout, soundVolume:0, cueBoost:2},'owner'));
+  assert.throws(() => validateAdmissionWorkout({...workout, soundVolume:1, cueBoost:3},'owner'));
   assert.throws(() => validateAdmissionWorkout({...workout,ownerId:'foreign'},'owner'));
   assert.throws(() => validateAdmissionWorkout({...workout,modules:[{...workout.modules[0],sets:0}]},'owner'));
 });

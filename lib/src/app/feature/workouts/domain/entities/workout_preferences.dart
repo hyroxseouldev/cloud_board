@@ -1,4 +1,5 @@
 import 'package:cloud_board/src/app/core/config/app_brand.dart';
+import 'package:cloud_board/src/app/feature/workouts/domain/entities/cue_volume.dart';
 import 'package:cloud_board/src/app/core/config/legacy_brand_defaults.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
@@ -50,6 +51,6 @@ abstract class WorkoutPreferences with _$WorkoutPreferences {
         workStartSound: workStartSound,
         restStartSound: restStartSound,
         workoutEndSound: workoutEndSound,
-        soundVolume: soundVolume.clamp(0, 1),
+        soundVolume: soundVolume.clamp(0, CueVolume.max),
       );
 }

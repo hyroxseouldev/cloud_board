@@ -24,6 +24,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'package:cloud_board/src/app/core/platform/device_form_factor.dart';
 import 'package:cloud_board/src/app/core/services/beep_player.dart';
+import 'package:cloud_board/src/app/feature/device/presentation/hooks/use_cue_preview.dart';
 import 'package:cloud_board/src/app/core/services/firebase_account_scope.dart';
 import 'package:cloud_board/src/app/feature/device/domain/entities/device_pairing.dart';
 import 'package:cloud_board/src/app/feature/device/domain/usecases/device_pairing_actions.dart';
@@ -238,6 +239,49 @@ class DisplayModeScreen extends HookConsumerWidget {
         !completedLocally &&
         finishedSessionId.value != session.id &&
         session.workout.modules.isNotEmpty;
+    useCuePreview(
+      ref,
+      deviceId: deviceId,
+      connection: currentDevice?.connectionId,
+      stillStandby: () {
+        // A class or a new pairing can arrive while the TV awaits its claim or decoder.
+        final latest = ref.read(activePlaybackSessionProvider);
+        final retained = ref.read(displayPlaybackSessionProvider);
+        final scope = ref.read(accountOwnerIdProvider);
+        final roster = ref.read(displayDevicesProvider);
+        return !latest.isLoading &&
+            !latest.hasError &&
+            (latest.value == null ||
+                latest.value?.status == PlaybackStatus.completed) &&
+            (retained == null || retained.status == PlaybackStatus.completed) &&
+            !scope.isLoading &&
+            !scope.hasError &&
+            scope.value == ownerScope.value &&
+            !roster.isLoading &&
+            !roster.hasError &&
+            (roster.value?.any(
+                  (d) =>
+                      d.id == deviceId &&
+                      d.paired &&
+                      d.connectionId == currentDevice?.connectionId,
+                ) ??
+                false);
+      },
+      standby:
+          scopeReady &&
+          connected &&
+          foreground &&
+          currentDevice?.paired == true &&
+          !deviceValues.isLoading &&
+          !deviceValues.hasError &&
+          !active.isLoading &&
+          !active.hasError &&
+          recovery.hasValue &&
+          !recovery.hasError &&
+          (session == null || session.status == PlaybackStatus.completed) &&
+          (active.value == null ||
+              active.value?.status == PlaybackStatus.completed),
+    );
     useDisplayPreparation(
       context,
       ref,

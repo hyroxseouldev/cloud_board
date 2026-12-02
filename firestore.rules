@@ -161,7 +161,8 @@ service cloud.firestore {
     // the canonical document. This grants no subscription or ownership access.
     function compatibleProfileWrite(userId) {
       let changes = request.resource.data.diff(resource.data).affectedKeys();
-      return (!changes.hasAny(['workoutSettings'])
+      return (!changes.hasAny(['cueBoost']) || validCueBoost(request.resource.data))
+        && (!changes.hasAny(['workoutSettings'])
           || validPreferences(request.resource.data.workoutSettings))
         && (!changes.hasAny(['countdownDefaults'])
           || validPreferences({
@@ -169,6 +170,9 @@ service cloud.firestore {
             'countdownSound': 'videoBeep', 'workStartSound': 'videoBeep',
             'restStartSound': 'videoBeep', 'workoutEndSound': 'videoBeep',
             'soundVolume': 1, 'countdown': request.resource.data.countdownDefaults}));
+    }
+    function validCueBoost(d) {
+      return !d.keys().hasAny(['cueBoost']) || d.cueBoost in [1, 2];
     }
     function validAiSlideColor(color) {
       return color == null || (color is int && color >= 0 && color <= 4294967295);
@@ -223,6 +227,7 @@ service cloud.firestore {
     match /users/{userId} {
       allow read, delete: if isOwner(userId);
       allow create: if isOwner(userId) && request.resource.data.uid == userId
+        && validCueBoost(request.resource.data)
         && compatibleImageProfile(userId, {}, request.resource.data)
         && !request.resource.data.keys().hasAny(['partnerTier', 'subscriptionPlan', 'subscriptionStatus', 'displayLimit', 'pilotStartedAt', 'pilotEndsAt']);
       allow update: if isOwner(userId) && request.resource.data.uid == userId

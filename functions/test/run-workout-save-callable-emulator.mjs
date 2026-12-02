@@ -9,7 +9,8 @@ const functions = fileURLToPath(new URL('../', import.meta.url));
 const root = await mkdtemp(path.join(tmpdir(), 'sta189-callable-'));
 const fixture = path.join(root, 'functions');
 const project = 'demo-cloudboard-sta189-callable';
-const flutterClient = process.argv.includes('--flutter-client');
+const cueVolume = process.argv.includes('--cue-volume-client');
+const flutterClient = cueVolume || process.argv.includes('--flutter-client');
 const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
 try {
   await mkdir(fixture);
@@ -37,7 +38,7 @@ try {
     },
   }));
   const script = flutterClient ? 'workout-save-flutter-emulator.mjs' : 'workout-save-callable-emulator.mjs';
-  const command = `${quote(process.execPath)} ${quote(path.join(functions, 'test', script))}`;
+  const command = `${quote(process.execPath)} ${quote(path.join(functions, 'test', script))}${cueVolume ? ' --cue-volume' : ''}`;
   const child = spawn('firebase', ['emulators:exec', '--project', project,
     '--config', path.join(root, 'firebase.json'), '--only',
     flutterClient ? 'auth,firestore,functions,storage' : 'auth,firestore,functions', command], {

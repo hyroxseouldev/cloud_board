@@ -6,6 +6,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:cloud_board/src/app/feature/workouts/data/models/workout_preferences_document.dart';
 
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_preferences.dart';
+import 'package:cloud_board/src/app/feature/workouts/domain/entities/cue_volume.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_image_source.dart';
 
 typedef _SettingsRead = ({
@@ -110,13 +111,13 @@ class WorkoutPreferencesDataSource {
       // While installed legacy clients coexist, their accepted profile write
       // can precede the canonical bridge trigger. Read that mirror immediately
       // and keep a baseline so a pending old-client edit cannot be overwritten.
+      final profile =
+          (await firestore
+                  .doc('users/$ownerId')
+                  .get(options)
+                  .timeout(const Duration(seconds: 8)))
+              .data();
       if (json['contentOnly'] != true) {
-        final profile =
-            (await firestore
-                    .doc('users/$ownerId')
-                    .get(options)
-                    .timeout(const Duration(seconds: 8)))
-                .data();
         final mirror = profile?['workoutSettings'];
         if (mirror is Map) {
           final legacy = WorkoutPreferences.fromJson(
@@ -128,6 +129,9 @@ class WorkoutPreferencesDataSource {
           _rememberLegacyBaseline(ownerId, value.revision, null);
         }
       }
+      value = value.copyWith(
+        soundVolume: CueVolume.decode(value.soundVolume, profile?['cueBoost']),
+      );
       return (common: value, initial: value);
     }
     // One legacy read resolves both fields; countdown defaults are NOT common settings.
@@ -202,7 +206,7 @@ class WorkoutPreferencesDataSource {
       }
     }
     checkOwner(ownerId);
-    final normalized = value.copyWith(
+    final legacy = value.copyWith(
       soundVolume: value.soundVolume.clamp(0, 1),
       countdown: value.countdown.copyWith(
         imageSource: source,
@@ -235,25 +239,37 @@ class WorkoutPreferencesDataSource {
       }
       transaction.set(
         target,
-        workoutPreferencesDocument(normalized, contentOnly: contentOnly),
+        workoutPreferencesDocument(legacy, contentOnly: contentOnly),
       );
       // Installed legacy writers and readers share this mirror. The server
       // bridge only increments canonical revision for an actual legacy change.
-      if (!contentOnly) {
+      final boost = CueVolume.boost(value.soundVolume);
+      if (!contentOnly ||
+          boost != 0 ||
+          profile?.containsKey('cueBoost') == true) {
         transaction.set(firestore.doc('users/$ownerId'), {
           'uid': ownerId,
-          'workoutSettings': normalized.toJson(),
+          if (!contentOnly) 'workoutSettings': legacy.toJson(),
+          if (boost > 0) 'cueBoost': boost,
+          if (boost == 0 && profile?.containsKey('cueBoost') == true)
+            'cueBoost': FieldValue.delete(),
         }, SetOptions(merge: true));
       }
     });
     checkOwner(ownerId);
     clear();
+    final normalized = legacy.copyWith(
+      soundVolume: CueVolume.decode(
+        legacy.soundVolume,
+        CueVolume.boost(value.soundVolume),
+      ),
+    );
     _cachedOwner = ownerId;
     _cached = (common: normalized, initial: normalized);
     _rememberLegacyBaseline(
       ownerId,
       normalized.revision,
-      normalized.copyWith(revision: 0),
+      legacy.copyWith(revision: 0),
     );
     _expires = DateTime.now().add(const Duration(seconds: 30));
     return normalized;

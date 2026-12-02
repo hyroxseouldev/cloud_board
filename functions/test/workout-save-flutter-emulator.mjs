@@ -14,6 +14,7 @@ const projectId = process.env.GCLOUD_PROJECT;
 assert.equal(projectId, 'demo-cloudboard-sta189-callable');
 const app = initializeApp({projectId}), db = getFirestore(app);
 const uid = 'sta189-chrome-owner', centerId = 'sta189-chrome-center';
+const cueVolume = process.argv.includes('--cue-volume');
 try {
   await getAuth(app).createUser({uid, email: 'sta189-chrome@example.test',
     password: 'local-emulator-only', displayName: 'Local browser probe'});
@@ -31,7 +32,7 @@ try {
   });
   const child = spawn(process.env.FLUTTER_BIN ?? 'flutter', [
     'test', '--platform', 'chrome', '--dart-define=STA189_LOCAL_EMULATORS=true',
-    'test/manual/workout_save_emulator_probe.dart', '--reporter', 'expanded',
+    cueVolume ? 'test/manual/cue_volume_emulator_probe.dart' : 'test/manual/workout_save_emulator_probe.dart', '--reporter', 'expanded',
   ], {cwd: fileURLToPath(new URL('../../', import.meta.url)), stdio: 'inherit'});
   const exitCode = await new Promise((resolve, reject) => {
     child.once('error', reject);
@@ -39,10 +40,17 @@ try {
   });
   assert.equal(exitCode, 0, 'Chrome real-SDK save probe must pass');
   const stored = (await db.doc(`users/${uid}/workouts/browser-lesson`).get()).data();
-  assert.equal(stored.name, 'Browser restored lesson');
+  assert.equal(stored.name, cueVolume ? 'Cue lesson' : 'Browser restored lesson');
   assert.equal(stored.modules.length, 1);
   assert.equal((await db.doc(`users/${uid}/planUsage/current`).get()).data().workoutCount, 1);
-  console.log('PASS: Chrome real Flutter repository/Auth/Storage/Functions/Firestore save and readback; emulator admin independently confirms restored content and usage');
+  if (cueVolume) {
+    const profile = (await db.doc(`users/${uid}`).get()).data();
+    assert.equal(profile.cueBoost, undefined);
+    assert.equal(profile.workoutSettings.soundVolume, 1);
+    console.log('PASS: real Chrome account settings, restored cue volume and callable-saved lesson');
+  } else {
+    console.log('PASS: Chrome real Flutter repository/Auth/Storage/Functions/Firestore save and readback; emulator admin independently confirms restored content and usage');
+  }
 } finally {
   await deleteApp(app);
 }

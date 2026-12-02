@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:cloud_board/src/app/feature/device/domain/entities/device_pairing.dart';
 import 'package:cloud_board/src/app/feature/playback/domain/playback_position.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout.dart';
+import 'package:cloud_board/src/app/feature/workouts/domain/entities/cue_volume.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/slide_design.dart';
 
 int preparationServerNow(int serverOffsetMs, {int? localNowMs}) =>
@@ -21,9 +22,11 @@ class DisplayPreparation {
     required this.images,
     required this.sounds,
     required this.requiredProtocol,
+    this.cueBoost = 0,
   });
   final String sessionId, manifestHash, workoutId;
   final int revision, expiresAtMs, requiredProtocol;
+  final int cueBoost;
   final List<String> targetDeviceIds, images, sounds;
   bool expired(int nowMs) => nowMs >= expiresAtMs;
 }
@@ -73,6 +76,7 @@ DisplayPreparation prepareDisplayCandidate(
     targetDeviceIds: targetIds,
     images: images,
     sounds: sounds,
+    cueBoost: CueVolume.boost(workout.soundVolume),
     requiredProtocol: requiredTimingProtocol(workout),
   );
 }
