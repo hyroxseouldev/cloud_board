@@ -21,6 +21,7 @@ class StoreWelcomeBoard extends StatelessWidget {
     required this.brand,
     required this.now,
     this.nextClass,
+    this.registrationNumber,
     this.connected = true,
     this.showProductLogo = true,
     this.displayPreferences = const DisplayPreferences(),
@@ -29,6 +30,7 @@ class StoreWelcomeBoard extends StatelessWidget {
   final BrandTemplate brand;
   final DateTime now;
   final String? nextClass;
+  final String? registrationNumber;
   final bool connected;
   final bool showProductLogo;
 
@@ -52,6 +54,31 @@ class StoreWelcomeBoard extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           _buildBoard(context),
+          if (registrationNumber != null)
+            Positioned(
+              right: 20 * scale,
+              bottom: 16 * scale,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.black87,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    'TV 번호 $registrationNumber',
+                    style: TextStyle(
+                      fontSize: 18 * scale,
+                      color: Colors.white,
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (showProductLogo && brand.showCloudBoardLogo)
             Align(
               alignment: Alignment.bottomCenter,
@@ -336,7 +363,10 @@ class StoreWelcomeBoard extends StatelessWidget {
                                     height: 90,
                                     width: 240,
                                     child: Image(
-                                      image: workoutImageProvider(brand.logoUrl!, (width: null, height: null)),
+                                      image: workoutImageProvider(
+                                        brand.logoUrl!,
+                                        (width: null, height: null),
+                                      ),
                                       fit: BoxFit.contain,
                                       errorBuilder: (_, _, _) =>
                                           const SizedBox.shrink(),

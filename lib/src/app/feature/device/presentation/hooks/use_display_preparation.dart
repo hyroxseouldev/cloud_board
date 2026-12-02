@@ -35,6 +35,7 @@ void useDisplayPreparation(
   required bool foreground,
   String? ownerId,
   String? connectionId,
+  String preparationRetry = '',
   DisplayHeartbeatPolicy initialHeartbeatPolicy = DisplayHeartbeatPolicy.target,
   Future<bool> Function()? recoverHeartbeat,
 }) {
@@ -393,6 +394,7 @@ void useDisplayPreparation(
                     deviceId,
                     request,
                     ready: ready,
+                    connectionId: connectionId,
                     imageCount: media.imageCount,
                     audioReady: media.audioReady,
                   )
@@ -436,6 +438,11 @@ void useDisplayPreparation(
       request?.sessionId,
       request?.revision,
       request?.manifestHash,
+      if (request != null &&
+          preparationRetry.startsWith('${request.sessionId}:'))
+        preparationRetry
+      else
+        null,
       offset,
     ],
   );

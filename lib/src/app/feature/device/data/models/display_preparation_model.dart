@@ -64,6 +64,7 @@ DisplayPreparationReceipt? decodePreparationReceipt(Object? value) {
       revision: (value['revision'] as num).toInt(),
       manifestHash: value['manifestHash'] as String,
       status: value['status'] as String,
+      connectionId: value['connectionId'] as String?,
       checkedAtMs: (value['checkedAtMs'] as num).toInt(),
       imageCount: (value['imageCount'] as num).toInt(),
       audioReady: value['audioReady'] == true,

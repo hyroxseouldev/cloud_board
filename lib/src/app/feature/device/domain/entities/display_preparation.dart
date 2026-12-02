@@ -88,12 +88,14 @@ class DisplayPreparationReceipt {
     required this.manifestHash,
     required this.status,
     required this.checkedAtMs,
+    this.connectionId,
     required this.imageCount,
     required this.audioReady,
   });
   final String sessionId, manifestHash, status;
   final int revision, checkedAtMs, imageCount;
   final bool audioReady;
+  final String? connectionId;
   bool readyFor(DisplayPreparation request, int nowMs) =>
       !request.expired(nowMs) &&
       sessionId == request.sessionId &&
@@ -155,6 +157,12 @@ DisplayPreparationStatus displayPreparationStatus(
   }
   if (request == null) return DisplayPreparationStatus.waiting;
   if (request.expired(nowMs)) return DisplayPreparationStatus.expired;
+  if (receipt != null &&
+      (receipt.connectionId != null &&
+              receipt.connectionId != device.connectionId ||
+          receipt.checkedAtMs < device.onlineSinceMs)) {
+    return DisplayPreparationStatus.waiting;
+  }
   if (receipt?.readyFor(request, nowMs) == true) {
     return DisplayPreparationStatus.ready;
   }

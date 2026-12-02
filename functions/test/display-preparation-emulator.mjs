@@ -38,7 +38,16 @@ try {
   await assertSucceeds(get(ref(tv, `${path}/request`)));
   await assertFails(get(ref(foreign, `${path}/request`)));
   await assertFails(set(ref(tv, `${path}/request`), request));
-  await assertSucceeds(set(ref(tv, `${path}/responses/tv`), ready));
+  await assertSucceeds(set(ref(tv, `${path}/responses/tv`), ready)); // released TV
+  await env.withSecurityRulesDisabled(c => update(ref(c.database(), 'users/owner/devices/tv'), {
+    currentConnectionId: 'socket-A', presence: {'socket-A': {online: true}},
+  }));
+  await assertSucceeds(set(ref(tv, `${path}/responses/tv`), {...ready, connectionId: 'socket-A'}));
+  await env.withSecurityRulesDisabled(c => update(ref(c.database(), 'users/owner/devices/tv'), {
+    currentConnectionId: 'socket-B', 'presence/socket-B/online': true,
+  }));
+  await assertFails(set(ref(tv, `${path}/responses/tv`), {...ready, connectionId: 'socket-A'}));
+  await assertSucceeds(set(ref(tv, `${path}/responses/tv`), {...ready, connectionId: 'socket-B'}));
   await assertSucceeds(get(ref(owner, `${path}/responses`)));
   await assertFails(set(ref(owner, `${path}/responses/tv`), ready)); // controller cannot forge TV readiness
   await assertFails(set(ref(foreign, `${path}/responses/tv`), ready));
@@ -132,6 +141,11 @@ try {
   });
   const selectedRequest = {...recoveryRequest, sessionId: 'prepare-selected-1', revision: 4};
   await assertSucceeds(update(ref(owner, path), {request: selectedRequest, responses: null}));
+  const marker = selectedRequest.sessionId + ':retry-1';
+  await assertSucceeds(set(ref(owner, devicePath + '/preparationRetry'), marker));
+  await assertFails(set(ref(owner, devicePath + '/preparationRetry'), 'previous:retry-2'));
+  await assertFails(set(ref(tv, devicePath + '/preparationRetry'), selectedRequest.sessionId + ':retry-2'));
+  await assertFails(set(ref(owner, 'users/owner/devices/excluded/preparationRetry'), marker));
   const selectedReady = {...ready, sessionId: selectedRequest.sessionId, revision: 4, checkedAtMs: Date.now()};
   await assertFails(set(ref(excluded, `${path}/responses/excluded`), selectedReady));
   await assertFails(set(ref(tv, `${path}/responses/tv`), {...ready, checkedAtMs: Date.now()}));

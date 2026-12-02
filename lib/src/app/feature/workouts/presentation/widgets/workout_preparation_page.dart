@@ -12,6 +12,9 @@ import 'package:cloud_board/src/app/feature/playback/domain/playback_position.da
 
 import 'dart:async';
 
+import 'package:cloud_board/src/app/feature/device/presentation/widgets/display_version_details.dart';
+import 'package:cloud_board/src/app/feature/device/data/repositories/display_preparation_repository_impl.dart';
+
 import 'package:cloud_board/src/app/core/theme/app_colors.dart';
 import 'package:cloud_board/src/app/core/services/firebase_account_scope.dart';
 import 'package:cloud_board/src/app/core/diagnostics/diagnostics_provider.dart';
@@ -294,13 +297,14 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
     final matchingRequest = preparation.clientFingerprint == fingerprint
         ? preparation.request
         : null;
-    DisplayPreparationStatus statusOf(device) => displayPreparationStatus(
-      device,
-      requiredProtocol,
-      matchingRequest,
-      preparation.receipts[device.id],
-      nowMs,
-    );
+    DisplayPreparationStatus statusOf(DisplayDevice device) =>
+        displayPreparationStatus(
+          device,
+          requiredProtocol,
+          matchingRequest,
+          preparation.receipts[device.id],
+          nowMs,
+        );
     final allPrepared = selected.every(
       (d) => switch (statusOf(d)) {
         DisplayPreparationStatus.ready => true,
@@ -377,6 +381,45 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
     final readyCount = modern
         .where((device) => statusOf(device) == DisplayPreparationStatus.ready)
         .length;
+    final cohortModern = eligibleDevices
+        .where(
+          (d) => preparedTargets.contains(d.id) && d.preparationProtocol >= 1,
+        )
+        .toList();
+    final cohortReady = cohortModern
+        .where((d) => statusOf(d) == DisplayPreparationStatus.ready)
+        .length;
+    final missingNames = modern
+        .where((d) => statusOf(d) != DisplayPreparationStatus.ready)
+        .map((d) => d.name)
+        .join(', ');
+    final expired = approvalExpired || matchingRequest?.expired(nowMs) == true;
+    final retryingDevices = useState(<String>{});
+    final retryErrors = useState(<String>{});
+    Future<void> retryDevice(DisplayDevice device) async {
+      if (expired || matchingRequest == null) {
+        // An expired admission needs fresh receipts from the selected cohort.
+        retry.value++;
+        return;
+      }
+      if (retryingDevices.value.contains(device.id)) return;
+      retryingDevices.value = {...retryingDevices.value, device.id};
+      retryErrors.value = {...retryErrors.value}..remove(device.id);
+      try {
+        await ref
+            .read(displayPreparationRepositoryProvider)
+            .retryDevice(device.id, matchingRequest);
+      } catch (_) {
+        if (context.mounted) {
+          retryErrors.value = {...retryErrors.value, device.id};
+        }
+      } finally {
+        if (context.mounted) {
+          retryingDevices.value = {...retryingDevices.value}..remove(device.id);
+        }
+      }
+    }
+
     final waiting =
         currentApproval &&
         modern.any(
@@ -396,6 +439,9 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
     return _PreparationLayout(
       workout: workout,
       onStart: canStart ? start : null,
+      selectedReadiness: selected.isEmpty
+          ? null
+          : '선택한 TV 준비 $readyCount/${selected.length}',
       composition: PreparationLessonComposition(workout: workout),
       children: [
         if (eligibleDevices.isNotEmpty) ...[
@@ -416,13 +462,15 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
               ),
             ],
           ),
-          for (final device in eligibleDevices)
+          for (final device in eligibleDevices) ...[
             PreparationDeviceTile(
               key: ValueKey('preparation-device-${device.id}'),
               name: device.name,
               selected: targets.contains(device.id),
               status: incompatible.contains(device.id)
                   ? 'TV 앱 업데이트 필요 · 준비 대상에서 제외됨'
+                  : expired
+                  ? '요청 만료'
                   : _preparationLabel(statusOf(device)),
               onChanged: incompatible.contains(device.id)
                   ? null
@@ -436,6 +484,28 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
                       choose(next);
                     },
             ),
+            if ((expired ||
+                    statusOf(device) == DisplayPreparationStatus.failed) &&
+                targets.contains(device.id) &&
+                device.preparationProtocol >= 1)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed:
+                      preparation.loading ||
+                          retryingDevices.value.contains(device.id)
+                      ? null
+                      : () => retryDevice(device),
+                  child: Text('${device.name} 다시 준비'),
+                ),
+              ),
+            if (retryErrors.value.contains(device.id))
+              Text('${device.name} 준비 요청을 보내지 못했어요.'),
+          ],
+          if (expired)
+            const Text(
+              '준비 요청이 만료됐어요. 다시 준비하면 이번 수업의 새 요청을 보내고 선택한 TV의 응답을 다시 확인해요.',
+            ),
           if (!allPrepared)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -445,6 +515,7 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
               ),
             ),
           shadcn.ShadAccordion<String>(
+            maintainState: false,
             children: [
               shadcn.ShadAccordionItem(
                 value: 'connection',
@@ -452,15 +523,24 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (cohortModern.isNotEmpty)
+                      Text('전체 TV 사전 다운로드 $cohortReady/${cohortModern.length}'),
                     for (final device in eligibleDevices)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Text(
-                          '${device.name} · ${device.zoneName} · ${device.lastReportedVersion}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.muted,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (cohortModern.contains(device))
+                              Text(
+                                '사전 다운로드 · ${_preparationLabel(statusOf(device))}',
+                              ),
+                            DisplayVersionDetails(
+                              key: ValueKey((device.id, device.pairedAtMs)),
+                              device: device,
+                              nowMs: nowMs,
+                            ),
+                          ],
                         ),
                       ),
                   ],
@@ -500,7 +580,7 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
           _CheckTile(
             ok: false,
             title: approvalExpired
-                ? '수업 준비 승인을 다시 확인해 주세요'
+                ? '요청 만료 · 수업 준비 승인을 다시 확인해 주세요'
                 : '이용 상태를 다시 확인해 주세요',
             subtitle: preparation.error ?? '준비 시간이 만료되었거나 수업 상태가 변경됐어요.',
           ),
@@ -543,16 +623,18 @@ class _WorkoutReadinessPage extends HookConsumerWidget {
           if (waiting)
             PreparationShadcnStage(
               key: ValueKey(matchingRequest?.sessionId),
-              label: 'TV 이미지 준비 중 · $readyCount/${modern.length}대 완료',
-              detail: '선택한 TV의 이미지·소리를 확인하고 있어요. 기다리거나 준비되지 않은 TV를 제외해 주세요.',
+              label: '선택한 TV에서 이미지와 소리를 준비하고 있어요',
+              detail: '준비 응답 대기 · $missingNames',
             )
           else
             _CheckTile(
               ok: readyCount == modern.length,
-              title: 'TV 이미지 준비 $readyCount/${modern.length}대 완료',
+              title: readyCount == modern.length
+                  ? '이미지와 소리 준비 완료'
+                  : '이미지와 소리 준비 대기',
               subtitle: readyCount == modern.length
                   ? '선택한 TV에서 수업을 시작할 수 있어요.'
-                  : '위 TV 상태를 확인해 주세요.',
+                  : '준비 응답 대기 · $missingNames',
             ),
           if (blockedTVs.isNotEmpty)
             Text(
@@ -589,11 +671,13 @@ class _PreparationLayout extends StatelessWidget {
     required this.children,
     this.onStart,
     this.composition,
+    this.selectedReadiness,
   });
   final Workout workout;
   final List<Widget> children;
   final VoidCallback? onStart;
   final Widget? composition;
+  final String? selectedReadiness;
 
   @override
   Widget build(BuildContext context) {
@@ -736,8 +820,10 @@ class _PreparationLayout extends StatelessWidget {
                   ),
                 ),
               ),
+              if (selectedReadiness != null)
+                Semantics(liveRegion: true, child: Text(selectedReadiness!)),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 580),
                   child: SizedBox(

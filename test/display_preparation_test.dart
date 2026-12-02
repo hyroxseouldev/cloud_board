@@ -20,6 +20,8 @@ DisplayDevice device(
   int preparation = 1,
   bool online = true,
   int seen = now,
+  int onlineSince = 0,
+  String? connection,
   DisplayPreparationHealth health = const DisplayPreparationHealth(),
 }) => DisplayDevice(
   id: id,
@@ -28,6 +30,8 @@ DisplayDevice device(
   zoneName: '',
   online: online,
   lastSeenAtMs: seen,
+  onlineSinceMs: onlineSince,
+  connectionId: connection,
   currentSessionId: 'old-session',
   acknowledgedRevision: 999,
   paired: true,
@@ -50,11 +54,14 @@ DisplayPreparationReceipt receipt(
   bool audio = true,
   String status = 'ready',
   int? imageCount,
+  int checkedAt = now,
+  String? connection,
 }) => DisplayPreparationReceipt(
   sessionId: sessionId ?? r.sessionId,
   revision: revision ?? r.revision,
   manifestHash: r.manifestHash,
-  checkedAtMs: now,
+  checkedAtMs: checkedAt,
+  connectionId: connection,
   status: status,
   imageCount: imageCount ?? r.images.length,
   audioReady: audio,
@@ -66,6 +73,37 @@ DisplayPreparationProof proof(DisplayPreparation r) => DisplayPreparationProof(
 );
 
 void main() {
+  test('five images and audio count only for each currently connected TV', () {
+    const candidate = DisplayPreparation(
+      sessionId: 'new-class', revision: 2, manifestHash: 'five-images',
+      workoutId: 'workout', expiresAtMs: now + 90000,
+      targetDeviceIds: ['a', 'b', 'c'],
+      images: ['1', '2', '3', '4', '5'], sounds: ['beep'], requiredProtocol: 1,
+    );
+    final displays = [
+      device('a', connection: 'a'), device('b', online: false),
+      device('c', online: false),
+    ];
+    final receipts = {
+      'a': receipt(candidate, connection: 'a'),
+      'b': receipt(candidate, connection: 'old'),
+      'c': receipt(candidate), // Older TV without a receipt socket.
+    };
+    int ready() => displays.where((d) => displayPreparationStatus(
+      d, 1, candidate, receipts[d.id], now + 3,
+    ) == DisplayPreparationStatus.ready).length;
+    expect(ready(), 1);
+    displays[1] = device('b', connection: 'b', onlineSince: now + 1);
+    displays[2] = device('c', connection: 'c', onlineSince: now + 1);
+    expect(ready(), 1);
+    receipts['b'] = receipt(candidate, connection: 'old', checkedAt: now + 2);
+    receipts['c'] = receipt(candidate, checkedAt: now + 2, audio: false);
+    expect(ready(), 1);
+    receipts['b'] = receipt(candidate, connection: 'b', checkedAt: now + 3);
+    receipts['c'] = receipt(candidate, checkedAt: now + 3);
+    expect(ready(), 3);
+  });
+
   test('explicit cohort proof verifies only selected readiness, without changing candidate', () async {
     final r = request(targets: ['tv', 'offline']);
     final repository = _Preparation()

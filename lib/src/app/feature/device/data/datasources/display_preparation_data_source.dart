@@ -2,11 +2,12 @@ import 'package:cloud_board/src/app/core/services/display_server_clock.dart';
 import 'package:cloud_board/src/app/feature/device/domain/entities/display_heartbeat_policy.dart';
 import 'package:cloud_board/src/app/feature/device/data/datasources/device_pairing_realtime_data_source.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_board/src/app/feature/device/data/models/display_preparation_model.dart';
 import 'package:cloud_board/src/app/feature/device/domain/entities/display_preparation.dart';
 
 class DisplayPreparationDataSource {
-  const DisplayPreparationDataSource(
+  DisplayPreparationDataSource(
     this.database,
     this.ownerId, {
     this.clock,
@@ -22,6 +23,13 @@ class DisplayPreparationDataSource {
     'request': encodeDisplayPreparation(value),
     'responses': null,
   });
+  Future<void> retryDevice(String deviceId, DisplayPreparation request) {
+    final marker = database.ref(
+      'users/$ownerId/devices/$deviceId/preparationRetry',
+    );
+    return marker.set('${request.sessionId}:${marker.push().key}');
+  }
+
   Future<void> cancel(String sessionId) async {
     await _root.child('request').runTransaction((value) {
       if (value is! Map || value['sessionId'] != sessionId) {
@@ -53,13 +61,34 @@ class DisplayPreparationDataSource {
       decodeDisplayPreparation((await _root.child('request').get()).value);
   Future<Map<String, DisplayPreparationReceipt>> receipts() async =>
       _receipts((await _root.child('responses').get()).value);
+  bool? _connectionReceipts;
+
+  Future<bool> _supportsConnectionReceipts() async {
+    if (_connectionReceipts case final supported?) return supported;
+    try {
+      // A read-only, empty capability path distinguishes old rules without
+      // weakening a rejected write on a server that supports socket fencing.
+      await database.ref('displayPreparationConnectionCapability').get();
+      return _connectionReceipts = true;
+    } on FirebaseException catch (error) {
+      if (error.code.replaceAll('_', '-').toLowerCase() !=
+          'permission-denied') {
+        rethrow;
+      }
+      return _connectionReceipts = false;
+    }
+  }
+
   Future<void> respond(
     String deviceId,
     DisplayPreparation request, {
+    String? connectionId,
     required bool ready,
     required int imageCount,
     required bool audioReady,
-  }) => _root.child('responses/$deviceId').set({
+  }) async => _root.child('responses/$deviceId').set({
+    if (connectionId != null && await _supportsConnectionReceipts())
+      'connectionId': connectionId,
     'sessionId': request.sessionId,
     'revision': request.revision,
     'manifestHash': request.manifestHash,

@@ -375,6 +375,7 @@ function unpair(root, ownerId, data, now) {
   const legacyCode = root.users[ownerId].pairingCodes?.[device.pairingCode];
   if (legacyCode?.deviceId === data.deviceId) delete root.users[ownerId].pairingCodes[device.pairingCode];
   delete root.users[ownerId].devices[data.deviceId];
+  if (root.users[ownerId].displayVersionChecks) delete root.users[ownerId].displayVersionChecks[data.deviceId];
   if (root.ownerDisplayResumeGrants?.[ownerId]) delete root.ownerDisplayResumeGrants[ownerId][data.deviceId];
   const recovery = root.users[ownerId].displayRecovery?.[data.deviceId]?.current;
   if (recovery && !terminal.has(recovery.status)) storeOperation(root, ownerId, data.deviceId,

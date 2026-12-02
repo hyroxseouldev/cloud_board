@@ -87,7 +87,15 @@ class DisplayModeScreen extends HookConsumerWidget {
       }
     });
     useOnAppLifecycleStateChange((previous, next) {
-      if (next == AppLifecycleState.resumed) refreshDisplayData();
+      if (next == AppLifecycleState.resumed) {
+        if (ref.read(displayConnectionStateProvider).value?.connectionId !=
+            null) {
+          unawaited(
+            ref.read(devicePairingControllerProvider.notifier).refresh(),
+          );
+        }
+        refreshDisplayData();
+      }
     });
     final deviceId = ref.watch(deviceIdProvider).value;
     final deviceValues = ref.watch(displayDevicesProvider);
@@ -239,6 +247,10 @@ class DisplayModeScreen extends HookConsumerWidget {
         !completedLocally &&
         finishedSessionId.value != session.id &&
         session.workout.modules.isNotEmpty;
+    final localConnection = ref
+        .watch(displayConnectionStateProvider)
+        .value
+        ?.connectionId;
     useCuePreview(
       ref,
       deviceId: deviceId,
@@ -287,7 +299,8 @@ class DisplayModeScreen extends HookConsumerWidget {
       ref,
       deviceId: deviceId,
       ownerId: scopeReady ? ownerScope.value : null,
-      connectionId: currentDevice?.connectionId,
+      connectionId: localConnection,
+      preparationRetry: currentDevice?.preparationRetry ?? '',
       initialHeartbeatPolicy:
           currentDevice?.heartbeatPolicy ?? DisplayHeartbeatPolicy.target,
       paired:
@@ -296,6 +309,8 @@ class DisplayModeScreen extends HookConsumerWidget {
           !pairing.isLoading &&
           !pairing.hasError &&
           currentDevice?.paired == true &&
+          localConnection != null &&
+          localConnection == currentDevice?.connectionId &&
           (currentDevice?.preparationProtocol ?? 0) >= 1,
       standby:
           !active.isLoading &&
@@ -588,6 +603,7 @@ class _DisplayStandby extends StatelessWidget {
         child: StoreWelcomeBoard(
           brand: brand,
           showProductLogo: audienceBranding == null,
+          registrationNumber: currentDevice!.registrationNumber,
           displayPreferences:
               currentDevice?.preferences ?? const DisplayPreferences(),
           now: now,

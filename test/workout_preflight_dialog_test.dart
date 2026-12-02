@@ -122,12 +122,30 @@ void main() {
       );
       final candidate = fixture.repository.value!;
       expect(candidate.targetDeviceIds, ['tv-0', 'tv-1', 'tv-2']);
+      expect(find.text('선택한 TV 준비 1/3'), findsOneWidget);
+      expect(find.textContaining('창가 트레이닝존 TV, 보조 TV'), findsOneWidget);
       expect(enabled(tester), isFalse);
       expect(find.text('재생 TV · 3대 선택'), findsOneWidget);
+      final retry = find.text('창가 트레이닝존 TV 다시 준비');
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(fixture.repository.retries, ['tv-1:${candidate.sessionId}']);
+      expect(fixture.repository.value, same(candidate));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('preparation-device-tv-1')),
+      );
       await tester.tap(find.byKey(const ValueKey('preparation-device-tv-1')));
       await tester.pumpAndSettle();
       expect(enabled(tester), isFalse); // The offline TV is still selected.
+      expect(find.text('선택한 TV 준비 1/2'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('preparation-device-tv-2')));
+      await tester.pumpAndSettle();
+      expect(find.text('선택한 TV 준비 1/1'), findsOneWidget);
+      await tester.ensureVisible(find.text('연결 정보'));
+      await tester.tap(find.text('연결 정보'));
+      await tester.pumpAndSettle();
+      expect(find.text('전체 TV 사전 다운로드 1/3'), findsOneWidget);
       await tester.pumpAndSettle();
       expect(enabled(tester), isTrue);
       expect(fixture.repository.requests, 1);
@@ -294,10 +312,10 @@ void main() {
       await tester.ensureVisible(find.text('연결 정보'));
       await tester.tap(find.text('연결 정보'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('마지막 확인 · android 2.1.0+80'), findsOneWidget);
+      expect(find.textContaining('마지막 보고 · android 2.1.0+80'), findsOneWidget);
       fixture.deviceChanges.add([report('2.2.1', '101')]);
       await tester.pumpAndSettle();
-      expect(find.textContaining('마지막 확인 · android 2.2.1+101'), findsOneWidget);
+      expect(find.textContaining('마지막 보고 · android 2.2.1+101'), findsOneWidget);
       expect(enabled(tester), isFalse);
       expect(fixture.repository.requests, 1);
     },
@@ -349,7 +367,8 @@ void main() {
       final fixture = PreparationFixture();
       await mount(tester, fixture);
       expect(enabled(tester), isTrue);
-      fixture.health.add(fixture.repository.value!.expiresAtMs);
+      final expired = fixture.repository.value!;
+      fixture.health.add(expired.expiresAtMs);
       await tester.pumpAndSettle();
       expect(enabled(tester), isFalse);
       expect(fixture.repository.requests, 1);
@@ -357,6 +376,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(enabled(tester), isFalse);
       expect(fixture.repository.requests, 1);
+    },
+  );
+
+  testWidgets(
+    'expired candidate can be renewed at its TV row without changing selection',
+    (tester) async {
+      final fixture = PreparationFixture(count: 1);
+      await mount(tester, fixture);
+      final old = fixture.repository.value!;
+      fixture.health.add(old.expiresAtMs);
+      await tester.pumpAndSettle();
+      expect(find.text('요청 만료'), findsOneWidget);
+      final retry = find.text('${fixture.devices.first.name} 다시 준비');
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(fixture.repository.value!.sessionId, isNot(old.sessionId));
+      expect(fixture.repository.value!.targetDeviceIds, old.targetDeviceIds);
+      expect(find.text('재생 TV · 1대 선택'), findsOneWidget);
     },
   );
 
