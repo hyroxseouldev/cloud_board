@@ -5,6 +5,7 @@ import 'package:cloud_board/src/app/feature/device/data/datasources/cue_preview_
 import 'package:cloud_board/src/app/feature/playback/presentation/controllers/playback_session_controller.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/cue_volume.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_sound.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -70,15 +71,14 @@ void useCuePreview(
                 cue.expiresAt -
                 offset() -
                 DateTime.now().millisecondsSinceEpoch;
-            await player
-                .play(cue.sound, cue.volume)
-                .timeout(
-                  Duration(milliseconds: remainingMs),
-                  onTimeout: () async {
-                    await player.dispose();
-                    throw TimeoutException('Cue preview expired');
-                  },
-                );
+            try {
+              await player
+                  .play(cue.sound, cue.volume)
+                  .timeout(Duration(milliseconds: remainingMs));
+            } on TimeoutException {
+              await player.dispose();
+              rethrow;
+            }
           }
         }
         played = allowed();
@@ -96,7 +96,11 @@ void useCuePreview(
 
     final subscription = source.watch(deviceId, connection).listen((cue) {
       // Superseded, expired or revoked requests cannot advance at the server.
-      unawaited(receive(cue).catchError((Object _) {}));
+      unawaited(
+        receive(cue).catchError((Object error) {
+          if (kDebugMode) debugPrint('TV cue preview: $error');
+        }),
+      );
     }, onError: (Object _) {});
     return () {
       current = false;
