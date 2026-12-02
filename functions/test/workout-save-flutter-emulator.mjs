@@ -32,6 +32,8 @@ try {
   });
   const child = spawn(process.env.FLUTTER_BIN ?? 'flutter', [
     'test', '--platform', 'chrome', '--dart-define=STA189_LOCAL_EMULATORS=true',
+    ...(cueVolume && process.env.CUE_BROWSER_MEDIA_ENABLED === 'true'
+      ? ['--dart-define=CUE_BROWSER_MEDIA_ENABLED=true'] : []),
     cueVolume ? 'test/manual/cue_volume_emulator_probe.dart' : 'test/manual/workout_save_emulator_probe.dart', '--reporter', 'expanded',
   ], {cwd: fileURLToPath(new URL('../../', import.meta.url)), stdio: 'inherit'});
   const exitCode = await new Promise((resolve, reject) => {

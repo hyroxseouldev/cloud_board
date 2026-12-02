@@ -280,6 +280,32 @@ class _SoundSettingsSection extends ConsumerWidget {
                       ),
                     ),
                   ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 10,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text('음소거'),
+                              Flexible(
+                                child: Text(
+                                  '기존 최대 100%',
+                                  textAlign: TextAlign.end,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          flex: 2,
+                          child: Text('더 크게', textAlign: TextAlign.end),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -288,10 +314,6 @@ class _SoundSettingsSection extends ConsumerWidget {
               child: Text('${(workout.soundVolume * 100).round()}%'),
             ),
           ],
-        ),
-        const Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [Text('음소거'), Text('기존 최대 100%'), Text('더 크게')],
         ),
         const SizedBox(height: 8),
         Wrap(

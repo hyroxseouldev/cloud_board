@@ -35,8 +35,9 @@ void useCuePreview(
       if (!current ||
           cue == null ||
           latestId == cue.id ||
-          DateTime.now().millisecondsSinceEpoch + offset() >= cue.expiresAt)
+          DateTime.now().millisecondsSinceEpoch + offset() >= cue.expiresAt) {
         return;
+      }
       latestId = cue.id;
       bool allowed() =>
           current &&
@@ -63,8 +64,21 @@ void useCuePreview(
           } else {
             await output?.dispose();
             if (!allowed()) return;
-            output = BeepPlayer(previewAllowed: allowed);
-            await output!.play(cue.sound, cue.volume);
+            final player = BeepPlayer(previewAllowed: allowed);
+            output = player;
+            final remainingMs =
+                cue.expiresAt -
+                offset() -
+                DateTime.now().millisecondsSinceEpoch;
+            await player
+                .play(cue.sound, cue.volume)
+                .timeout(
+                  Duration(milliseconds: remainingMs),
+                  onTimeout: () async {
+                    await player.dispose();
+                    throw TimeoutException('Cue preview expired');
+                  },
+                );
           }
         }
         played = allowed();

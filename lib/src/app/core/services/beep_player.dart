@@ -55,7 +55,16 @@ class BeepPlayer {
       if (_disposed || !_enabled || request != _request) return;
       await _player.stop();
       if (_disposed || !_enabled || request != _request) return;
-      if (_previewAllowed?.call() == false) throw StateError('Preview expired');
+      if (_previewAllowed != null) {
+        await _player.setPlayerMode(PlayerMode.mediaPlayer);
+        await _player.setVolume(volume.clamp(0, 1));
+        await _player.setSource(source);
+        if (_disposed || !_previewAllowed()) {
+          throw StateError('Preview expired');
+        }
+        await _player.resume();
+        return;
+      }
       await _player.play(
         source,
         volume: volume.clamp(0, 1),
@@ -80,10 +89,12 @@ class BeepPlayer {
                 : AndroidAudioFocus.none,
           ),
           iOS: AudioContextIOS(
-            category: AVAudioSessionCategory.playback,
+            category: _previewAllowed == null
+                ? AVAudioSessionCategory.playback
+                : AVAudioSessionCategory.ambient,
             options: _previewAllowed == null
                 ? const {AVAudioSessionOptions.duckOthers}
-                : const {AVAudioSessionOptions.mixWithOthers},
+                : const {},
           ),
         ),
       );
@@ -107,9 +118,12 @@ class BeepPlayer {
   }
 
   Future<void> dispose() async {
+    if (_disposed) return;
     _disposed = true;
     ++_request;
-    await _pending;
+    // A browser may suspend resume() until a future gesture. Release the
+    // dedicated preview player immediately so that gesture cannot play a stale cue.
+    if (_previewAllowed == null) await _pending;
     await _player.dispose();
   }
 }
