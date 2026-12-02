@@ -582,7 +582,7 @@ class DevicePairingRealtimeDataSource {
               pairedAtMs: (registered['pairedAtMs'] as num?)?.toInt() ?? 0,
               connectionId: id,
               isCurrent: () => sameIdentity() && isCurrent(),
-              readInstallation: displayInstallationInfo,
+              readInstallation: () => displayInstallationInfo(fresh: true),
               // A mixed deployment can lack the optional version channel.
               // Its availability never gates registration or class playback.
               onError: (error, stack) => debugPrint(
@@ -817,11 +817,12 @@ bool isRegisteredDisplay(Object? value) {
   return value['pairedAtMs'] is num && (value['pairedAtMs'] as num) > 0;
 }
 
-Future<Map<String, Object>> displayInstallationInfo() async {
+Future<Map<String, Object>> displayInstallationInfo({
+  bool fresh = false,
+}) async {
   try {
-    final package = await readInstalledAppInfo().timeout(
-      const Duration(seconds: 2),
-    );
+    final package = await readInstalledAppInfo(fresh: fresh)
+        .timeout(const Duration(seconds: 2));
     if (package.version.isEmpty || package.buildNumber.isEmpty) return const {};
     return {
       'appVersion': package.version,

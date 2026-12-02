@@ -7,6 +7,9 @@ import 'package:cloud_board/src/app/feature/device/domain/entities/display_versi
 import 'package:cloud_board/src/app/feature/device/presentation/controllers/display_version_controller.dart';
 import 'package:cloud_board/src/app/feature/device/presentation/widgets/display_version_details.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -19,6 +22,35 @@ class _Query extends Fake implements DisplayVersionDataSource {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('each native version measurement rereads the installed package even after a cache hit', () async {
+    PackageInfo.setMockInitialValues(
+      appName: 'TV',
+      packageName: 'tv',
+      version: '2.2.2',
+      buildNumber: '82',
+      buildSignature: '',
+    );
+    const channel = MethodChannel('dev.fluttercommunity.plus/package_info');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var reads = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'getAll');
+      reads++;
+      if (reads == 2) throw PlatformException(code: 'package_unavailable');
+      return {
+        'version': reads == 1 ? '2.2.3' : '2.2.2',
+        'buildNumber': reads == 1 ? '83' : '82',
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    expect((await displayInstallationInfo())['appBuild'], '82');
+    expect((await displayInstallationInfo(fresh: true))['appBuild'], '83');
+    expect(await displayInstallationInfo(fresh: true), isEmpty);
+    expect((await displayInstallationInfo(fresh: true))['appBuild'], '82');
+    expect(reads, 3);
+  }, skip: kIsWeb);
   const now = 1700000000000;
   DisplayDevice device({
     String name = '오2',

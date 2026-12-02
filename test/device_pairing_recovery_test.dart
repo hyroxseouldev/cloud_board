@@ -210,6 +210,13 @@ void main() {
     if (kIsWeb) FirebaseFunctionsPlatform.instance = originalFunctions;
   });
   setUp(() {
+    const packageChannel = MethodChannel('dev.fluttercommunity.plus/package_info');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(packageChannel, (call) async {
+      expectSync(call.method, 'getAll');
+      return {'version': '1.1.1', 'buildNumber': '3'};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(packageChannel, null));
     PackageInfo.setMockInitialValues(
       appName: 'CloudBoard',
       packageName: 'fixture',
