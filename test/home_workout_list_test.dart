@@ -411,6 +411,38 @@ void main() {
     },
   );
 
+  testWidgets(
+    'switching centers clears the previous pin list and restores it on return',
+    (tester) async {
+      final accounts = StreamController<AuthUser?>.broadcast();
+      addTearDown(accounts.close);
+      AuthUser coach(String owner) =>
+          AuthUser(id: owner, email: '', displayName: 'Coach', photoUrl: null);
+      Stream<AuthUser?> sessions() async* {
+        yield coach('u');
+        yield* accounts.stream;
+      }
+
+      final catalog = _catalog(2);
+      final pins = _Pins(catalog)..stored = [summarizeWorkout(catalog.last)];
+      addTearDown(pins.updates.close);
+      await _mount(
+        tester,
+        _CatalogRepository([catalog.first]),
+        pins: pins,
+        accounts: sessions(),
+      );
+      final second = find.text(catalog.last.name);
+      expect(second, findsOneWidget);
+      accounts.add(coach('second-center'));
+      await tester.pumpAndSettle();
+      expect(second, findsNothing);
+      accounts.add(coach('u'));
+      await tester.pumpAndSettle();
+      expect(second, findsOneWidget);
+    },
+  );
+
   for (final count in [10, 100, 500]) {
     testWidgets('folder menu uses metadata without draining $count workouts', (
       tester,
@@ -1086,6 +1118,7 @@ Future<ProviderContainer> _mount(
   List<String> folders = const [],
   HomeThumbnailCache? thumbnails,
   _Pins? pins,
+  Stream<AuthUser?>? accounts,
   bool planDenied = false,
   VoidCallback? onCreate,
   HomeWorkoutLayout layout = HomeWorkoutLayout.list,
@@ -1112,7 +1145,9 @@ Future<ProviderContainer> _mount(
     ProviderScope(
       overrides: [
         if (pins != null) ...[
-          workoutPinOwnerProvider.overrideWithValue('u'),
+          workoutPinOwnerProvider.overrideWith(
+            (ref) => ref.watch(authStateProvider).unwrapPrevious().value?.id,
+          ),
           workoutPinsRepositoryProvider.overrideWithValue(pins),
         ],
         homeWorkoutLayoutProvider.overrideWith(() => _FixtureLayout(layout)),
@@ -1155,14 +1190,16 @@ Future<ProviderContainer> _mount(
           (ref) => Stream.value(activeSession),
         ),
         authStateProvider.overrideWith(
-          (ref) => Stream.value(
-            const AuthUser(
-              id: 'u',
-              email: '',
-              displayName: 'Coach',
-              photoUrl: null,
-            ),
-          ),
+          (ref) =>
+              accounts ??
+              Stream.value(
+                const AuthUser(
+                  id: 'u',
+                  email: '',
+                  displayName: 'Coach',
+                  photoUrl: null,
+                ),
+              ),
         ),
         loadWorkoutsProvider.overrideWith(
           (ref) async => LoadWorkouts(repository),
@@ -1252,6 +1289,10 @@ class _Pins extends Fake implements WorkoutPins {
   List<WorkoutSummary> stored = [];
   @override
   Stream<List<WorkoutSummary>> watch(String owner) async* {
+    if (owner != 'u') {
+      yield const [];
+      return;
+    }
     yield stored;
     yield* updates.stream;
   }
