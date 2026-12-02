@@ -336,12 +336,17 @@ void useDisplayPreparation(
                         final value = WorkoutSound.values.firstWhere(
                           (v) => v.name == sound,
                         );
-                        await prepareAndroidCue(scheduledAudio, value);
+                        await prepareAndroidCue(
+                          scheduledAudio,
+                          value,
+                          boost: request.cueBoost,
+                        );
                         if (attemptStopped()) return;
                         await prepareAndroidCue(
                           scheduledAudio,
                           value,
                           countdown: true,
+                          boost: request.cueBoost,
                         );
                       }
                       return;
@@ -355,7 +360,10 @@ void useDisplayPreparation(
                       final value = WorkoutSound.values
                           .where((v) => v.name == sound)
                           .first;
-                      final source = await workoutSoundSource(value);
+                      final source = await workoutSoundSource(
+                        value,
+                        boost: request.cueBoost,
+                      );
                       if (attemptStopped()) return;
                       await player.setSource(source);
                       if (attemptStopped()) return;
@@ -363,6 +371,7 @@ void useDisplayPreparation(
                         final tick = await workoutSoundSource(
                           value,
                           countdown: true,
+                          boost: request.cueBoost,
                         );
                         if (attemptStopped()) return;
                         await player.setSource(tick);

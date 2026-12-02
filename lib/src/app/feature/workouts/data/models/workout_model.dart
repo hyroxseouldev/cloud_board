@@ -5,6 +5,7 @@ import 'package:cloud_board/src/app/feature/workouts/domain/entities/slide_desig
 
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_sound.dart';
+import 'package:cloud_board/src/app/feature/workouts/domain/entities/cue_volume.dart';
 
 part 'workout_model.g.dart';
 
@@ -101,7 +102,7 @@ class WorkoutModel {
     workStartSound: value.workStartSound.name,
     restStartSound: value.restStartSound.name,
     workoutEndSound: value.workoutEndSound.name,
-    soundVolume: value.soundVolume,
+    soundVolume: value.soundVolume.clamp(0, 1),
     countdownSeconds: value.countdownSeconds,
     countdownBackgroundColor: value.countdownBackgroundColor,
     countdownImageSource: value.countdownImageSource,
@@ -111,6 +112,13 @@ class WorkoutModel {
     updatedAt: value.updatedAt,
   );
 }
+
+/// The original gain stays readable by installed TVs and admission servers.
+Map<String, dynamic> playbackWorkoutWire(Workout workout) => {
+  ...WorkoutModel.fromEntity(workout).toJson(),
+  if (CueVolume.boost(workout.soundVolume) > 0)
+    'cueBoost': CueVolume.boost(workout.soundVolume),
+};
 
 @JsonSerializable()
 class WorkoutAuthorModel {

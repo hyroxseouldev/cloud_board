@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_board/src/app/core/services/android_cue_audio.dart';
 import 'package:cloud_board/src/app/core/services/beep_player.dart';
 import 'package:cloud_board/src/app/feature/playback/domain/playback_audio_cues.dart';
+import 'package:cloud_board/src/app/feature/workouts/domain/entities/cue_volume.dart';
 
 /// One foreground attachment; native owner checks also reject late async work.
 class AndroidWorkoutCues {
@@ -68,7 +69,12 @@ class AndroidWorkoutCues {
           (workout.restStartSound, false),
           (workout.workoutEndSound, false),
         })
-          prepareAndroidCue(audio, entry.$1, countdown: entry.$2),
+          prepareAndroidCue(
+            audio,
+            entry.$1,
+            countdown: entry.$2,
+            boost: CueVolume.boost(workout.soundVolume),
+          ),
       ]);
       if (_cancelled) return;
       await refresh();
@@ -78,7 +84,7 @@ class AndroidWorkoutCues {
           isExplicitCuePending(explicitCue, nowMs() + offsetMs)) {
         await audio.immediate(owner, {
           'id': explicitCue.id,
-          'key': explicitCue.soundKey,
+          'key': _key(explicitCue),
           'localDeadlineMs': explicitCue.serverTimeMs - offsetMs,
         }, plan.session.workout.soundVolume);
       }
@@ -107,7 +113,7 @@ class AndroidWorkoutCues {
       await audio.replace(owner, [
         for (final cue in cues.take(32))
           {
-            'id': cue.id, 'key': cue.soundKey,
+            'id': cue.id, 'key': _key(cue),
             // Native converts local wall time to monotonic uptime once on receipt.
             'localDeadlineMs': cue.serverTimeMs - offsetMs,
           },
@@ -118,6 +124,12 @@ class AndroidWorkoutCues {
       _updating = false;
     }
   }
+
+  String _key(PlaybackAudioCue cue) => cueSampleKey(
+    cue.sound,
+    cue.countdown,
+    CueVolume.boost(plan.session.workout.soundVolume),
+  );
 
   void _fail(Object error, StackTrace stack) {
     if (_cancelled) return;

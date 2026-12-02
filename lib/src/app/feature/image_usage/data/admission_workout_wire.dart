@@ -10,7 +10,5 @@ Map<String, dynamic> admissionWorkoutWire(Workout workout) {
     List value => value.map(wire).toList(),
     _ => value,
   };
-  return Map<String, dynamic>.from(
-    wire(WorkoutModel.fromEntity(workout).toJson()) as Map,
-  );
+  return Map<String, dynamic>.from(wire(playbackWorkoutWire(workout)) as Map);
 }

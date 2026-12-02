@@ -12,6 +12,7 @@ import 'package:cloud_board/src/app/feature/workouts/presentation/controllers/pl
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_sound.dart';
+import 'package:cloud_board/src/app/feature/workouts/domain/entities/cue_volume.dart';
 
 import 'package:flutter/material.dart';
 
@@ -32,12 +33,19 @@ class _BeepSmokeState extends State<BeepSmoke> {
   ProviderSubscription<PlayerState>? player;
   String status = 'LOCAL ONLY · no Firebase · emulator only';
   int revision = 0;
+  double volume = 1;
   Future<void> start() async {
     player?.close();
     container?.dispose();
     try {
-      await prepareAndroidCue(audio, WorkoutSound.videoBeep);
-      await prepareAndroidCue(audio, WorkoutSound.videoBeep, countdown: true);
+      final boost = CueVolume.boost(volume);
+      await prepareAndroidCue(audio, WorkoutSound.videoBeep, boost: boost);
+      await prepareAndroidCue(
+        audio,
+        WorkoutSound.videoBeep,
+        countdown: true,
+        boost: boost,
+      );
       if (!mounted) return;
       final now = DateTime.now().millisecondsSinceEpoch;
       final workout =
@@ -49,7 +57,7 @@ class _BeepSmokeState extends State<BeepSmoke> {
               photoUrl: null,
             ),
           ).copyWith(
-            soundVolume: 0.1,
+            soundVolume: volume,
             modules: [
               WorkoutModule.empty('m').copyWith(
                 workSeconds: 5,
@@ -121,6 +129,17 @@ class _BeepSmokeState extends State<BeepSmoke> {
       child: Column(
         children: [
           Text(status),
+          DropdownButton<double>(
+            value: volume,
+            items: [
+              for (final level in [0.0, 1.0, 1.1, 1.2])
+                DropdownMenuItem(
+                  value: level,
+                  child: Text('Cue ${(level * 100).round()}%'),
+                ),
+            ],
+            onChanged: (level) => setState(() => volume = level!),
+          ),
           ElevatedButton(
             onPressed: start,
             child: const Text('Preload + schedule fixture'),

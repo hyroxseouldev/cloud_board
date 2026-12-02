@@ -35,6 +35,7 @@ export function validateAdmissionWorkout(workout, ownerId) {
   const steps = workout.modules.flatMap(expandWorkoutTiming);
   assertUsage(steps.length <= 10000 && Number.isFinite(workout.soundVolume ?? 1) &&
     (workout.soundVolume ?? 1) >= 0 && (workout.soundVolume ?? 1) <= 1 &&
+    (workout.cueBoost == null || (workout.soundVolume === 1 && [1, 2].includes(workout.cueBoost))) &&
     Number.isSafeInteger(workout.countdownSeconds ?? 3) && (workout.countdownSeconds ?? 3) >= 0 &&
     (workout.countdownSeconds ?? 3) <= 60, 'upload_mismatch');
   return steps;
@@ -353,6 +354,7 @@ export async function processUsageOutbox(ctx, {ownerId, admissionId}) {
         revision: a.epoch, manifestHash: a.manifestHash, workoutId: a.manifest.workout.id,
         expiresAtMs: a.prepareExpiresAtMs, requiredProtocol: a.requiredProtocol,
         targets: Object.fromEntries(a.targetDeviceIds.map(id => [id, true])),
+        ...(a.manifest.workout.cueBoost ? {cueBoost: a.manifest.workout.cueBoost} : {}),
         images: a.images, sounds: a.sounds, imageCount: a.images.length}};
     } else if (isCommit) {
       if (!['committing','active'].includes(a.status) || gate.epoch !== a.epoch || gate.admissionId !== admissionId) return undefined;

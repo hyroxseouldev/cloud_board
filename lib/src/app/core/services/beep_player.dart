@@ -9,17 +9,22 @@ import 'package:flutter/services.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_sound.dart';
+import 'package:cloud_board/src/app/feature/workouts/domain/entities/cue_volume.dart';
 
 part 'beep_player.g.dart';
 
 class BeepPlayer {
-  BeepPlayer({AudioPlayer? player, WorkoutSoundSourceCache? soundSources})
-    : _player = player ?? AudioPlayer(),
-      _soundSources = soundSources ?? _workoutSoundSources;
+  BeepPlayer({
+    AudioPlayer? player,
+    WorkoutSoundSourceCache? soundSources,
+    this._previewAllowed,
+  }) : _player = player ?? AudioPlayer(),
+       _soundSources = soundSources ?? _workoutSoundSources;
 
   final AudioPlayer _player;
+  final bool Function()? _previewAllowed;
   final WorkoutSoundSourceCache _soundSources;
-  final Map<(WorkoutSound, bool), Source> _sources = {};
+  final Map<(WorkoutSound, bool, int), Source> _sources = {};
   bool _configured = false;
   bool _disposed = false;
   bool _enabled = true;
@@ -44,11 +49,22 @@ class BeepPlayer {
       if (_disposed || !_enabled || request != _request) return;
       await _configure();
       if (_disposed || !_enabled || request != _request) return;
-      final source = _sources[(sound, countdown)] ??= await _soundSources
-          .source(sound, countdown: countdown);
+      final boost = CueVolume.boost(volume);
+      final source = _sources[(sound, countdown, boost)] ??= await _soundSources
+          .source(sound, countdown: countdown, boost: boost);
       if (_disposed || !_enabled || request != _request) return;
       await _player.stop();
       if (_disposed || !_enabled || request != _request) return;
+      if (_previewAllowed != null) {
+        await _player.setPlayerMode(PlayerMode.mediaPlayer);
+        await _player.setVolume(volume.clamp(0, 1));
+        await _player.setSource(source);
+        if (_disposed || !_previewAllowed()) {
+          throw StateError('Preview expired');
+        }
+        await _player.resume();
+        return;
+      }
       await _player.play(
         source,
         volume: volume.clamp(0, 1),
@@ -64,15 +80,21 @@ class BeepPlayer {
     if (!_configured) {
       await _player.setAudioContext(
         AudioContext(
-          android: const AudioContextAndroid(
+          android: AudioContextAndroid(
             isSpeakerphoneOn: true,
             contentType: AndroidContentType.sonification,
             usageType: AndroidUsageType.notificationEvent,
-            audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+            audioFocus: _previewAllowed == null
+                ? AndroidAudioFocus.gainTransientMayDuck
+                : AndroidAudioFocus.none,
           ),
           iOS: AudioContextIOS(
-            category: AVAudioSessionCategory.playback,
-            options: const {AVAudioSessionOptions.duckOthers},
+            category: _previewAllowed == null
+                ? AVAudioSessionCategory.playback
+                : AVAudioSessionCategory.ambient,
+            options: _previewAllowed == null
+                ? const {AVAudioSessionOptions.duckOthers}
+                : const {},
           ),
         ),
       );
@@ -96,9 +118,12 @@ class BeepPlayer {
   }
 
   Future<void> dispose() async {
+    if (_disposed) return;
     _disposed = true;
     ++_request;
-    await _pending;
+    // A browser may suspend resume() until a future gesture. Release the
+    // dedicated preview player immediately so that gesture cannot play a stale cue.
+    if (_previewAllowed == null) await _pending;
     await _player.dispose();
   }
 }
@@ -124,30 +149,27 @@ Future<void> prepareAndroidCue(
   AndroidCueAudio audio,
   WorkoutSound sound, {
   bool countdown = false,
+  int boost = 0,
 }) {
   if (sound == WorkoutSound.silent) return Future.value();
   return audio.prepare(
-    '${sound.name}:${countdown ? 'tick' : 'start'}',
-    () async {
-      if (sound != WorkoutSound.videoBeep) return _createWave(sound);
-      final data = await rootBundle.load(
-        countdown
-            ? 'assets/sounds/video_beep_tick.wav'
-            : 'assets/sounds/video_beep.wav',
-      );
-      return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-    },
+    cueSampleKey(sound, countdown, boost),
+    () => _workoutSoundSources.pcm(sound, countdown: countdown, boost: boost),
   );
 }
 
 final _workoutSoundSources = WorkoutSoundSourceCache();
+
+String cueSampleKey(WorkoutSound sound, bool countdown, int boost) =>
+    '${sound.name}:${countdown ? 'tick' : 'start'}${boost == 0 ? '' : boost}';
 
 /// Preparation and playback share retained WAV bytes on web. AudioCache only
 /// retains asset URLs there, so HTTP cache alone cannot guarantee offline cues.
 Future<Source> workoutSoundSource(
   WorkoutSound sound, {
   bool countdown = false,
-}) => _workoutSoundSources.source(sound, countdown: countdown);
+  int boost = 0,
+}) => _workoutSoundSources.source(sound, countdown: countdown, boost: boost);
 
 class WorkoutSoundSourceCache {
   WorkoutSoundSourceCache({AssetBundle? bundle, this.web = kIsWeb})
@@ -155,26 +177,55 @@ class WorkoutSoundSourceCache {
 
   final AssetBundle _bundle;
   final bool web;
-  // Only these two public bundled recordings live for the process lifetime.
-  // They currently total ~128 KiB; reject unexpectedly large/replaced assets.
+  // Two bundled recordings and at most two derived masters of each.
   static const maxAssetBytes = 1024 * 1024;
-  final Map<bool, Future<BytesSource>> _webSources = {};
+  final Map<(bool, int), Future<BytesSource>> _recordings = {};
 
-  Future<Source> source(WorkoutSound sound, {bool countdown = false}) async {
+  Future<Source> source(
+    WorkoutSound sound, {
+    bool countdown = false,
+    int boost = 0,
+  }) async {
     if (sound != WorkoutSound.videoBeep) {
-      return BytesSource(_createWave(sound), mimeType: 'audio/wav');
+      return BytesSource(
+        await pcm(sound, countdown: countdown, boost: boost),
+        mimeType: 'audio/wav',
+      );
     }
     final path = countdown
         ? 'sounds/video_beep_tick.wav'
         : 'sounds/video_beep.wav';
-    if (!web) return AssetSource(path);
-    final pending = _webSources.putIfAbsent(countdown, () => _load(path));
+    if (!web && boost == 0) return AssetSource(path);
+    return _recording(countdown, boost, path);
+  }
+
+  Future<Uint8List> pcm(
+    WorkoutSound sound, {
+    required bool countdown,
+    required int boost,
+  }) async {
+    if (sound != WorkoutSound.videoBeep) {
+      return _master(_createWave(sound), boost);
+    }
+    final path = countdown
+        ? 'sounds/video_beep_tick.wav'
+        : 'sounds/video_beep.wav';
+    return (await _recording(countdown, boost, path)).bytes;
+  }
+
+  Future<BytesSource> _recording(bool countdown, int boost, String path) async {
+    final key = (countdown, boost);
+    final pending = _recordings.putIfAbsent(key, () async {
+      if (boost == 0) return _load(path);
+      final original = await _recording(countdown, 0, path);
+      return BytesSource(_master(original.bytes, boost), mimeType: 'audio/wav');
+    });
     try {
       return await pending;
     } catch (_) {
       // A failed preparation must remain failed, but the next attempt may retry.
-      if (identical(_webSources[countdown], pending)) {
-        _webSources.remove(countdown);
+      if (identical(_recordings[key], pending)) {
+        _recordings.remove(key);
       }
       rethrow;
     }
@@ -195,6 +246,44 @@ class WorkoutSoundSourceCache {
       mimeType: 'audio/wav',
     );
   }
+}
+
+// A smooth, bounded transfer curve raises RMS even when the original
+// recording already reaches full scale. Keep duration, channels, zero
+// crossings, RIFF metadata and the untouched legacy samples.
+Uint8List _master(Uint8List original, int boost) {
+  if (boost == 0) return original;
+  if (boost != 1 && boost != 2) throw ArgumentError.value(boost);
+  final copy = Uint8List.fromList(original);
+  final data = ByteData.sublistView(copy);
+  final knee = boost == 1 ? 2.0 : 16.0;
+  final scale = .97 * sqrt(1 + knee) * 32767;
+  var pcm16 = false;
+  for (var chunk = 12; chunk + 8 <= copy.length;) {
+    final length = data.getUint32(chunk + 4, Endian.little);
+    final start = chunk + 8;
+    final end = start + length;
+    if (end > copy.length) break;
+    final type = data.getUint32(chunk);
+    if (type == 0x666d7420 && length >= 16) {
+      pcm16 =
+          data.getUint16(start, Endian.little) == 1 &&
+          data.getUint16(start + 14, Endian.little) == 16;
+    }
+    if (type == 0x64617461 && pcm16 && length.isEven) {
+      for (var offset = start; offset < end; offset += 2) {
+        final x = data.getInt16(offset, Endian.little) / 32768;
+        data.setInt16(
+          offset,
+          (scale * x / sqrt(1 + knee * x * x)).round(),
+          Endian.little,
+        );
+      }
+      return copy;
+    }
+    chunk = end + (length & 1);
+  }
+  throw const FormatException('Expected 16-bit PCM WAV');
 }
 
 Uint8List _createWave(WorkoutSound sound) {

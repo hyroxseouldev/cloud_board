@@ -11,6 +11,7 @@ Map<String, Object?> encodeDisplayPreparation(DisplayPreparation value) => {
   'targets': {for (final id in value.targetDeviceIds) id: true},
   'images': value.images,
   'sounds': value.sounds,
+  if (value.cueBoost > 0) 'cueBoost': value.cueBoost,
   'imageCount': value.images.length,
 };
 List<String> _strings(Object? value) => value is List
@@ -20,10 +21,14 @@ List<String> _strings(Object? value) => value is List
     : (value as Map).values.cast<String>().toList();
 DisplayPreparation? decodeDisplayPreparation(Object? value) {
   try {
-    if (value is! Map || !const {1, 2}.contains(value['schemaVersion'])) return null;
+    if (value is! Map || !const {1, 2}.contains(value['schemaVersion'])) {
+      return null;
+    }
     final images = _strings(value['images']),
         sounds = _strings(value['sounds']);
-    final targets = value['targets'] is Map ? (value['targets'] as Map).keys.cast<String>().toList() : <String>[];
+    final targets = value['targets'] is Map
+        ? (value['targets'] as Map).keys.cast<String>().toList()
+        : <String>[];
     if (images.length > 64 ||
         targets.length > 32 ||
         sounds.length > 4 ||
@@ -40,6 +45,11 @@ DisplayPreparation? decodeDisplayPreparation(Object? value) {
       targetDeviceIds: targets,
       images: images,
       sounds: sounds,
+      cueBoost: switch (value['cueBoost']) {
+        1 => 1,
+        2 => 2,
+        _ => 0,
+      },
     );
   } catch (_) {
     return null;
