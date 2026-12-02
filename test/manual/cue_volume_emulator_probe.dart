@@ -15,6 +15,7 @@ import 'package:cloud_board/src/app/feature/workouts/data/datasources/workout_pr
 import 'package:cloud_board/src/app/feature/workouts/data/models/workout_model.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout.dart';
 import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_preferences.dart';
+import 'package:cloud_board/src/app/feature/workouts/domain/entities/workout_sound.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_firestore_web/cloud_firestore_web.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -89,9 +90,14 @@ void main() {
       );
       expect(auth.currentUser!.uid, owner);
       final profile = db.doc('users/$owner');
+      // Flutter's browser test binding does not serve bundled WAV assets.
+      // A real synthesized workout cue exercises the same gain and output path.
       await profile.set({
         'uid': owner,
-        'workoutSettings': const WorkoutPreferences(soundVolume: .4).toJson(),
+        'workoutSettings': const WorkoutPreferences(
+          soundVolume: .4,
+          workStartSound: WorkoutSound.classicBeep,
+        ).toJson(),
       });
       final workouts = WorkoutFirestoreDataSource(db, functions: functions);
       final workout = Workout.empty(
