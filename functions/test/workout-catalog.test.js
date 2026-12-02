@@ -10,9 +10,9 @@ const workout = (modules = [{imageUrl: url}]) => ({id: 'w', name: 'Workout', fol
 function database(source = workout(), summary = {...summarizeWorkout(source), imageSource: ''}, locked = false) {
   const values = new Map([['users/u/workouts/w', source], ['users/u/workoutSummaries/w', summary]]);
   if (locked) values.set('accountDeletions/u', {status: 'pending'});
-  const writes = [];
-  return {values, writes, doc: path => path, runTransaction: async callback => callback({
-    get: async path => ({exists: values.has(path), data: () => values.get(path)}),
+  const writes = [], createdAt = new Map();
+  return {values, writes, createdAt, doc: path => path, runTransaction: async callback => callback({
+    get: async path => ({exists: values.has(path), createTime: createdAt.get(path), data: () => values.get(path)}),
     set: (path, value) => { writes.push(path); values.set(path, value); },
     update: (path, value) => { writes.push(path); values.set(path, {...values.get(path), ...value}); },
     delete: path => { writes.push(path); values.delete(path); },
@@ -69,4 +69,25 @@ test('failed backup prevents mutation and deleting or missing data is skipped', 
   assert.equal(await repairWorkoutThumbnail(database(workout(), {}, true), 'u', 'w'), 'skipped');
   db.values.delete('users/u/workouts/w');
   assert.equal(await repairWorkoutThumbnail(db, 'u', 'w'), 'skipped');
+});
+
+test('a pinned projection follows legacy edits and deletion without changing its pin time', async () => {
+  const db = database();
+  const pin = 'users/u/workoutPins/w', pinnedAt = Timestamp.fromMillis(1234);
+  db.values.set(pin,{...summarizeWorkout(workout()),name:'old',pinnedAt});
+  await syncWorkoutSummary(db,'u','w');
+  assert.deepEqual(db.values.get(pin),{...summarizeWorkout(workout()),pinnedAt});
+  db.values.delete('users/u/workouts/w');
+  await syncWorkoutSummary(db,'u','w');
+  assert.equal(db.values.has(pin),false);
+});
+
+test('a deleted and restored workout does not inherit its old pin', async () => {
+  const db = database();
+  const pin = 'users/u/workoutPins/w';
+  db.values.set(pin, {...summarizeWorkout(workout()), pinnedAt: Timestamp.fromMillis(100)});
+  db.createdAt.set('users/u/workouts/w', Timestamp.fromMillis(200));
+  await syncWorkoutSummary(db, 'u', 'w');
+  assert.equal(db.values.has(pin), false);
+  assert.ok(db.values.has('users/u/workoutSummaries/w'));
 });

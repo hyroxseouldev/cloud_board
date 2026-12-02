@@ -25,6 +25,8 @@ abstract class BrandTemplate with _$BrandTemplate {
     @Default('bottomLeft') String standbyTextPosition,
     @Default(0xFF000000) int standbyBackgroundColor,
     @Default(<int>[]) List<int> promotionDurationMinutes,
+    @Default(<bool>[]) List<bool> promotionEnabled,
+    int? promotionDurationSeconds,
     @Default(StandbyTransition.fade) StandbyTransition standbyTransition,
     @Default(StandbyImageFit.contain) StandbyImageFit standbyImageFit,
     @Default(true) bool showCloudBoardLogo,

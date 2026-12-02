@@ -32,6 +32,12 @@ BrandTemplateModel _$BrandTemplateModelFromJson(
           ?.map((e) => (e as num).toInt())
           .toList() ??
       [],
+  promotionEnabled:
+      (json['promotionEnabled'] as List<dynamic>?)
+          ?.map((e) => e as bool)
+          .toList() ??
+      const [],
+  promotionDurationSeconds: (json['promotionDurationSeconds'] as num?)?.toInt(),
   standbyTransition:
       $enumDecodeNullable(
         _$StandbyTransitionEnumMap,
@@ -63,6 +69,8 @@ Map<String, dynamic> _$BrandTemplateModelToJson(
   'showCloudBoardLogo': instance.showCloudBoardLogo,
   'promotionImageUrls': instance.promotionImageUrls,
   'promotionDurationMinutes': instance.promotionDurationMinutes,
+  'promotionEnabled': instance.promotionEnabled,
+  'promotionDurationSeconds': ?instance.promotionDurationSeconds,
   'standbyTransition': _$StandbyTransitionEnumMap[instance.standbyTransition]!,
   'standbyImageFit': _$StandbyImageFitEnumMap[instance.standbyImageFit]!,
   'primaryColorValue': instance.primaryColorValue,

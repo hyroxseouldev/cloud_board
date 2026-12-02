@@ -21,6 +21,8 @@ class BrandTemplateModel {
     this.standbyTextPosition = 'bottomLeft',
     this.standbyBackgroundColor = 0xFF000000,
     this.promotionDurationMinutes = const [],
+    this.promotionEnabled = const [],
+    this.promotionDurationSeconds,
     this.standbyTransition = StandbyTransition.fade,
     this.standbyImageFit = StandbyImageFit.contain,
     this.showCloudBoardLogo = false,
@@ -42,6 +44,9 @@ class BrandTemplateModel {
   final List<String> promotionImageUrls;
   @JsonKey(defaultValue: <int>[])
   final List<int> promotionDurationMinutes;
+  final List<bool> promotionEnabled;
+  @JsonKey(includeIfNull: false)
+  final int? promotionDurationSeconds;
   @JsonKey(
     defaultValue: StandbyTransition.fade,
     unknownEnumValue: StandbyTransition.fade,
@@ -76,6 +81,8 @@ class BrandTemplateModel {
         showCloudBoardLogo: entity.showCloudBoardLogo,
         promotionImageUrls: entity.promotionImageUrls,
         promotionDurationMinutes: entity.promotionDurationMinutes,
+        promotionEnabled: entity.promotionEnabled,
+        promotionDurationSeconds: entity.promotionDurationSeconds,
         standbyTransition: entity.standbyTransition,
         standbyImageFit: entity.standbyImageFit,
         primaryColorValue: entity.primaryColorValue,
@@ -83,7 +90,11 @@ class BrandTemplateModel {
         blackScreenEndMinutes: entity.blackScreenEndMinutes,
       );
 
-  Map<String, dynamic> toJson() => _$BrandTemplateModelToJson(this);
+  Map<String, dynamic> toJson() {
+    final json = _$BrandTemplateModelToJson(this);
+    if (promotionEnabled.isEmpty) json.remove('promotionEnabled');
+    return json;
+  }
 
   BrandTemplate toEntity() => BrandTemplate(
     storeName: storeName,
@@ -101,6 +112,8 @@ class BrandTemplateModel {
     showCloudBoardLogo: showCloudBoardLogo,
     promotionImageUrls: promotionImageUrls,
     promotionDurationMinutes: promotionDurationMinutes,
+    promotionEnabled: promotionEnabled,
+    promotionDurationSeconds: promotionDurationSeconds,
     standbyTransition: standbyTransition,
     standbyImageFit: standbyImageFit,
     primaryColorValue: primaryColorValue,

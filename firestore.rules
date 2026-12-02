@@ -292,6 +292,9 @@ service cloud.firestore {
         // Only the verified admin migration can activate a complete catalog.
         allow write: if false;
       }
+      match /workoutPins/{workoutId} {
+        allow read: if isOwner(userId) && request.auth.token.firebase.sign_in_provider != 'anonymous';
+      }
       match /workoutSummaries/{workoutId} {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId) && !usageFenced(userId)

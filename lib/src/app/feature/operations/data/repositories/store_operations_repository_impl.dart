@@ -118,6 +118,7 @@ class StoreOperationsRepositoryImpl implements StoreOperationsRepository {
             bytes: image.bytes,
             extension: image.contentType.split('/').last,
             purpose: 'promotion',
+            expectedOwnerId: _local.ownerId,
           ),
         );
       }
@@ -173,7 +174,7 @@ AudienceBrandingMemory audienceBrandingMemory(Ref ref, String ownerId) =>
 @Riverpod(keepAlive: true)
 StoreOperationsRepository storeOperationsRepository(Ref ref) {
   final auth = ref.watch(firebaseClientAuthProvider);
-  final ownerId = ref.watch(accountOwnerIdProvider).value;
+  final ownerId = ref.watch(accountOwnerIdProvider).unwrapPrevious().value;
   final database = FirebaseDatabase.instanceFor(
     app: auth.app,
     databaseURL: realtimeDatabaseUrl,
