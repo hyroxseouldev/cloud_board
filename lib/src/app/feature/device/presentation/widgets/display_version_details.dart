@@ -21,7 +21,10 @@ class DisplayVersionDetails extends HookConsumerWidget {
     );
     final check = result.value ?? const DisplayVersionCheck();
     final online = device.recentlySeen(nowMs);
-    final current = check.currentReport(device, nowMs);
+    final current =
+        !result.hasError &&
+        !result.isLoading &&
+        check.currentReport(device, nowMs);
     final report = check.report;
     final pending = check.pending(device.connectionId, nowMs);
     final sending = useState(false);
