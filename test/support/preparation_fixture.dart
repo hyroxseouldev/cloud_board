@@ -5,6 +5,9 @@ import 'package:cloud_board/src/app/feature/entitlement/presentation/controllers
 // Uses the production controller/router; no Firebase initialization or remote I/O.
 import 'dart:async';
 
+import 'package:cloud_board/src/app/feature/device/domain/entities/display_version_check.dart';
+import 'package:cloud_board/src/app/feature/device/presentation/controllers/display_version_controller.dart';
+
 import 'package:hooks_riverpod/misc.dart' show Override;
 import 'package:cloud_board/src/app/core/services/firebase_account_scope.dart';
 import 'package:cloud_board/src/app/feature/device/data/repositories/device_mode_repository_impl.dart';
@@ -52,6 +55,9 @@ class PreparationFixture {
   final health = StreamController<int>.broadcast();
   final deviceChanges = StreamController<List<DisplayDevice>>.broadcast();
   List<Override> get overrides => [
+    displayVersionCheckProvider.overrideWith(
+      (ref, device) => Stream.value(const DisplayVersionCheck()),
+    ),
     storeEntitlementProvider.overrideWith((ref) {
       ref.watch(accountOwnerIdProvider);
       return Stream.value(
@@ -139,6 +145,12 @@ class FixturePreparationRepository implements DisplayPreparationRepository {
   final int now;
   int requests = 0;
   final cancelled = <String>[];
+  final retries = <String>[];
+  @override
+  Future<void> retryDevice(String deviceId, DisplayPreparation request) async {
+    retries.add("$deviceId:${request.sessionId}");
+  }
+
   Object? cancelError;
   Completer<void>? cancelGate;
   bool failRequest = false;

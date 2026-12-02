@@ -12,6 +12,8 @@ import 'package:cloud_board/src/app/feature/device/data/datasources/display_hear
 
 import 'dart:async';
 
+import 'package:cloud_board/src/app/feature/device/data/datasources/display_version_data_source.dart';
+
 import 'package:cloud_board/src/app/feature/device/domain/usecases/display_presence_coordinator.dart';
 
 import 'package:cloud_board/src/app/core/services/realtime_connection.dart'
@@ -31,6 +33,7 @@ class DevicePairingRealtimeDataSource {
   final FirebaseAuth _auth;
   final String? _ownerId;
   DisplayPresenceCoordinator? _presence;
+  StreamSubscription<void>? _versionListener;
   String? _presenceDevice;
   Future<void>? _presenceSetup;
   DisplayConnectionState _connectionState = const DisplayConnectionState();
@@ -48,6 +51,7 @@ class DevicePairingRealtimeDataSource {
 
   void dispose() {
     _disposed = true;
+    unawaited(_versionListener?.cancel());
     _presence?.dispose();
     unawaited(_connectionStates.close());
   }
@@ -80,6 +84,10 @@ class DevicePairingRealtimeDataSource {
       _presenceDevice = null;
       _presenceSetup = null;
       _issueFlights.remove(key);
+    }
+    if (retryConnection &&
+        _connectionState.phase == DisplayConnectionPhase.ready) {
+      _presence?.reverify();
     }
     final existing = _issueFlights[key];
     if (existing != null) return existing;
@@ -426,7 +434,7 @@ class DevicePairingRealtimeDataSource {
     final uid = _auth.currentUser?.uid;
     final anonymous = _auth.currentUser?.isAnonymous == true;
     final deviceRef = _database.ref('users/$ownerId/devices/$deviceId');
-    final installation = await displayInstallationInfo();
+    var installation = const <String, Object>{};
     bool sameIdentity() => !_disposed && _auth.currentUser?.uid == uid;
     if (!sameIdentity()) throw StateError('디스플레이 계정이 변경되었습니다.');
     var presenceProtocol = 1;
@@ -434,6 +442,10 @@ class DevicePairingRealtimeDataSource {
     coordinator = DisplayPresenceCoordinator(
       onState: (state) {
         if (!sameIdentity() || !identical(_presence, coordinator)) return;
+        if (state.phase != DisplayConnectionPhase.ready) {
+          unawaited(_versionListener?.cancel());
+          _versionListener = null;
+        }
         _connectionState = state;
         _connectionStates.add(state);
       },
@@ -489,6 +501,7 @@ class DevicePairingRealtimeDataSource {
           );
         }
 
+        installation = await displayInstallationInfo();
         if (await authorized()) {
           presenceProtocol = 2;
           return; // Normal reconnect makes no callable.
@@ -561,6 +574,21 @@ class DevicePairingRealtimeDataSource {
           throw StateError('디스플레이 연결이 해제되었거나 변경되었습니다.');
         }
         if (!sameIdentity() || !isCurrent()) return;
+        final registered = result.snapshot.value! as Map;
+        unawaited(_versionListener?.cancel());
+        _versionListener = DisplayVersionDataSource(_database, ownerId)
+            .listenOnDisplay(
+              deviceId: deviceId,
+              pairedAtMs: (registered['pairedAtMs'] as num?)?.toInt() ?? 0,
+              connectionId: id,
+              isCurrent: () => sameIdentity() && isCurrent(),
+              readInstallation: displayInstallationInfo,
+              // A mixed deployment can lack the optional version channel.
+              // Its availability never gates registration or class playback.
+              onError: (error, stack) => debugPrint(
+                'TV version check unavailable: ${error.runtimeType}',
+              ),
+            );
         // Analytics cannot delay readiness or retry the verification/publish
         // handshake. Its disconnect hook is registered only after server repair;
         // unlike presence it needs the verified reverse UID binding in rules.
@@ -955,6 +983,8 @@ DisplayDevice decodeDisplayDevice(String deviceId, Map value) {
       : const {};
   return DisplayDevice(
     id: (item['id'] as String?) ?? deviceId,
+    pairedAtMs: (item['pairedAtMs'] as num?)?.toInt() ?? 0,
+    preparationRetry: item['preparationRetry'] as String? ?? '',
     name: (item['name'] as String?) ?? '연결 대기 디스플레이',
     zoneId: (item['zoneId'] as String?) ?? 'main',
     zoneName: (item['zoneName'] as String?) ?? '메인 구역',

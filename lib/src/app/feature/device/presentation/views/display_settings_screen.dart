@@ -10,6 +10,7 @@ import 'package:cloud_board/src/app/feature/device/presentation/widgets/display_
 import 'package:cloud_board/src/app/feature/device/presentation/widgets/rename_display_dialog.dart';
 import 'package:cloud_board/src/app/feature/device/presentation/widgets/device_mode_toggle.dart';
 import 'package:flutter/material.dart';
+import 'package:cloud_board/src/app/feature/device/presentation/widgets/display_version_details.dart';
 import 'package:cloud_board/src/app/core/theme/app_style.dart';
 import 'package:cloud_board/src/app/core/theme/app_colors.dart';
 import 'package:go_router/go_router.dart';
@@ -399,7 +400,8 @@ class _DisplayTile extends StatelessWidget {
                     transitionKey:
                         '${device.recentlySeen(nowMs)}:${device.appBuild}:${device.lastSeenAtMs}',
                     child: Text(
-                      '${device.zoneName} · ${device.recentlySeen(nowMs) ? '온라인' : '오프라인'}\n'
+                      '${device.zoneName} · TV 번호 ${device.registrationNumber}\n'
+                      '${device.recentlySeen(nowMs) ? '온라인' : '오프라인'} · '
                       '${device.displayState == 'auto' ? '송출 켜짐' : '송출 꺼짐'} · ${device.recentlySeen(nowMs) ? '최근 응답 수신' : '연결 확인 필요'}'
                       '${device.recentlySeen(nowMs) ? '' : '\nTV 앱과 인터넷 연결을 확인해 주세요.'}',
                       style: const TextStyle(
@@ -426,7 +428,44 @@ class _DisplayTile extends StatelessWidget {
                 tooltip: '디스플레이 메뉴',
                 enabled: !busy,
                 icon: const Icon(Icons.more_vert, color: AppColors.muted),
-                onSelected: (value) => value == 'recover'
+                onSelected: (value) => value == 'version'
+                    ? showDialog<void>(
+                        context: context,
+                        builder: (context) => Consumer(
+                          builder: (context, ref, _) {
+                            final current = ref
+                                .watch(displayDevicesProvider)
+                                .value
+                                ?.where(
+                                  (d) =>
+                                      d.id == device.id &&
+                                      d.pairedAtMs == device.pairedAtMs,
+                                )
+                                .firstOrNull;
+                            final clock =
+                                ref.watch(displayHealthNowProvider).value ??
+                                nowMs;
+                            return AlertDialog(
+                              title: const Text('TV 버전 확인'),
+                              content: SingleChildScrollView(
+                                child: current == null
+                                    ? const Text('등록 정보를 확인해 주세요.')
+                                    : DisplayVersionDetails(
+                                        device: current,
+                                        nowMs: clock,
+                                      ),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(context),
+                                  child: const Text('닫기'),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      )
+                    : value == 'recover'
                     ? onRecover()
                     : value == 'rename'
                     ? onRename()
@@ -434,6 +473,7 @@ class _DisplayTile extends StatelessWidget {
                     ? onPreferences()
                     : onRemove(),
                 itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'version', child: Text('TV 버전 확인')),
                   PopupMenuItem(value: 'recover', child: Text('연결 복구')),
                   PopupMenuItem(value: 'rename', child: Text('이름 수정')),
                   PopupMenuItem(value: 'preferences', child: Text('화면 맞춤')),

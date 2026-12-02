@@ -20,10 +20,14 @@ List<String> _strings(Object? value) => value is List
     : (value as Map).values.cast<String>().toList();
 DisplayPreparation? decodeDisplayPreparation(Object? value) {
   try {
-    if (value is! Map || !const {1, 2}.contains(value['schemaVersion'])) return null;
+    if (value is! Map || !const {1, 2}.contains(value['schemaVersion'])) {
+      return null;
+    }
     final images = _strings(value['images']),
         sounds = _strings(value['sounds']);
-    final targets = value['targets'] is Map ? (value['targets'] as Map).keys.cast<String>().toList() : <String>[];
+    final targets = value['targets'] is Map
+        ? (value['targets'] as Map).keys.cast<String>().toList()
+        : <String>[];
     if (images.length > 64 ||
         targets.length > 32 ||
         sounds.length > 4 ||
@@ -54,6 +58,7 @@ DisplayPreparationReceipt? decodePreparationReceipt(Object? value) {
       revision: (value['revision'] as num).toInt(),
       manifestHash: value['manifestHash'] as String,
       status: value['status'] as String,
+      connectionId: value['connectionId'] as String?,
       checkedAtMs: (value['checkedAtMs'] as num).toInt(),
       imageCount: (value['imageCount'] as num).toInt(),
       audioReady: value['audioReady'] == true,

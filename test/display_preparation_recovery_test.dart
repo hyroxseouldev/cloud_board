@@ -83,6 +83,7 @@ class _Repository implements DisplayPreparationRepository {
   Future<void> respond(
     String deviceId,
     DisplayPreparation request, {
+    String? connectionId,
     required bool ready,
     required int imageCount,
     required bool audioReady,
@@ -118,6 +119,8 @@ class _Repository implements DisplayPreparationRepository {
   }) async {}
   @override
   Future<void> cancel(String sessionId) async {}
+  @override
+  Future<void> retryDevice(String deviceId, DisplayPreparation request) async {}
   @override
   Future<DisplayPreparation?> current() async => candidate;
   @override

@@ -1056,6 +1056,11 @@ class _Reference extends Fake implements DatabaseReference {
   Future<void> set(Object? value) async {
     if (path == 'displayAccess/display') {
       db.accessWrites++;
+    } else if (path == 'users/owner/displayVersionChecks/tv/report') {
+      final report = value! as Map;
+      expectSync(report['connectionId'], db.device['currentConnectionId']);
+      expectSync(report['requestId'], 'connected');
+      expectSync(report['confirmedAtMs'], ServerValue.timestamp);
     } else {
       expectSync(path, startsWith('users/owner/operations/events/'));
       final event = value! as Map;
@@ -1079,6 +1084,11 @@ class _Reference extends Fake implements DatabaseReference {
   Stream<DatabaseEvent> get onValue => Stream.multi((sink) {
     if (path == 'users/owner/devices/tv') {
       db.deviceValueReads++;
+      sink.add(_Event(db.read(path)));
+      sink.close();
+      return;
+    }
+    if (path == 'users/owner/displayVersionChecks/tv') {
       sink.add(_Event(db.read(path)));
       sink.close();
       return;

@@ -2,6 +2,9 @@ import 'package:cloud_board/src/app/feature/device/domain/entities/display_prefe
 import 'package:cloud_board/src/app/feature/device/domain/entities/display_heartbeat_policy.dart';
 
 import 'dart:math';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 
 class DisplayPreparationHealth {
   const DisplayPreparationHealth({
@@ -42,6 +45,8 @@ class DisplayDevice {
     required this.acknowledgedRevision,
     required this.paired,
     this.pairingCode = '',
+    this.pairedAtMs = 0,
+    this.preparationRetry = '',
     this.identificationId,
     this.identificationExpiresAtMs = 0,
     this.identificationAck,
@@ -75,6 +80,21 @@ class DisplayDevice {
   final int acknowledgedRevision;
   final bool paired;
   final String pairingCode;
+  final int pairedAtMs;
+  final String preparationRetry;
+  // A visual label only. All commands use the full registered device identity.
+  String get registrationNumber {
+    final hash = sha256
+        .convert(utf8.encode(jsonEncode([id, pairingCode, pairedAtMs])))
+        .bytes;
+    final number = hash
+        .take(4)
+        .fold<int>(0, (n, byte) => n * 256 + byte)
+        .toString()
+        .padLeft(10, '0');
+    return '${number.substring(0, 5)}-${number.substring(5)}';
+  }
+
   final String? identificationId;
   final int identificationExpiresAtMs;
   final String? identificationAck;

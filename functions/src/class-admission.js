@@ -203,8 +203,10 @@ function validReceipts(owner, a, now, targets = a.targetDeviceIds) {
   const request = owner.displayPreparation?.request, receipts = owner.displayPreparation?.responses ?? {};
   return request?.admissionId === a.admissionId && request.sessionId === a.sessionId && request.epoch === a.epoch &&
     request.manifestHash === a.manifestHash && targets.every(id => {
-      const r = receipts[id];
+      const r = receipts[id], device = owner.devices?.[id];
       return r?.sessionId === a.sessionId && r.manifestHash === a.manifestHash && r.revision === a.epoch &&
+        (r.connectionId == null || r.connectionId === device?.currentConnectionId) &&
+        r.checkedAtMs >= (device?.onlineSinceMs || 0) &&
         r.status === 'ready' && r.imageCount === a.images.length && r.audioReady === true &&
         Number.isSafeInteger(r.checkedAtMs) && r.checkedAtMs >= a.createdAtMs && r.checkedAtMs <= now + 5000;
     });

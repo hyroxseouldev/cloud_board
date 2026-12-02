@@ -1,3 +1,4 @@
+import 'package:cloud_board/src/app/feature/device/domain/entities/display_connection_state.dart';
 import 'package:cloud_board/src/app/feature/device/domain/entities/display_heartbeat_policy.dart';
 
 import 'dart:async';
@@ -192,6 +193,7 @@ void main() {
         acknowledgedRevision: 0,
         paired: true,
         preparationProtocol: 1,
+        connectionId: 'repaired',
         playbackProtocol: 5,
       );
       await tester.pumpWidget(
@@ -203,6 +205,14 @@ void main() {
             deviceModeControllerProvider.overrideWith(_Mode.new),
             devicePairingControllerProvider.overrideWith(() => pairing),
             devicePairingActionsProvider.overrideWithValue(_PairActions()),
+            displayConnectionStateProvider.overrideWith(
+              (_) => Stream.value(
+                const DisplayConnectionState(
+                  phase: DisplayConnectionPhase.ready,
+                  connectionId: 'repaired',
+                ),
+              ),
+            ),
             displayPreparationRepositoryProvider.overrideWithValue(preparation),
             displayDevicesProvider.overrideWith((_) => Stream.value([tv])),
             activePlaybackSessionProvider.overrideWith(

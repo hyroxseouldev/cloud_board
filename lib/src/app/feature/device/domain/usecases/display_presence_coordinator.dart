@@ -68,6 +68,16 @@ class DisplayPresenceCoordinator {
     if (!_ready.isCompleted) _ready.completeError(error, stack);
   }
 
+  void reverify() {
+    if (!_connected || _disposed || _running) return;
+    _epoch++;
+    _attempt = 0;
+    _exhausted = false;
+    _retry?.cancel();
+    _resetReadiness();
+    unawaited(_drain());
+  }
+
   void start(Stream<bool> connection) {
     _subscription = connection.distinct().listen(
       (connected) {
@@ -110,6 +120,7 @@ class DisplayPresenceCoordinator {
         DisplayConnectionState(
           phase: DisplayConnectionPhase.ready,
           generation: epoch,
+          connectionId: connectionId,
         ),
       );
       if (!_ready.isCompleted) _ready.complete();

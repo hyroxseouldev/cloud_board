@@ -4,6 +4,7 @@ import 'package:cloud_board/src/app/feature/device/domain/entities/display_prepa
 abstract interface class DisplayPreparationRepository {
   Future<void> request(DisplayPreparation request);
   Future<void> cancel(String sessionId);
+  Future<void> retryDevice(String deviceId, DisplayPreparation request);
   Stream<DisplayPreparation?> watchRequest(String deviceId);
   Stream<Map<String, DisplayPreparationReceipt>> watchReceipts();
   Future<DisplayPreparation?> current();
@@ -11,6 +12,7 @@ abstract interface class DisplayPreparationRepository {
   Future<void> respond(
     String deviceId,
     DisplayPreparation request, {
+    String? connectionId,
     required bool ready,
     required int imageCount,
     required bool audioReady,

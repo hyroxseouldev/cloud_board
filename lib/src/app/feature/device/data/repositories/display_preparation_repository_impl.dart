@@ -17,6 +17,9 @@ class DisplayPreparationRepositoryImpl implements DisplayPreparationRepository {
   @override
   Future<void> cancel(String sessionId) => source.cancel(sessionId);
   @override
+  Future<void> retryDevice(String deviceId, DisplayPreparation request) =>
+      source.retryDevice(deviceId, request);
+  @override
   Stream<DisplayPreparation?> watchRequest(String deviceId) =>
       source.watchRequest();
   @override
@@ -31,6 +34,7 @@ class DisplayPreparationRepositoryImpl implements DisplayPreparationRepository {
   Future<void> respond(
     String deviceId,
     DisplayPreparation request, {
+    String? connectionId,
     required bool ready,
     required int imageCount,
     required bool audioReady,
@@ -38,6 +42,7 @@ class DisplayPreparationRepositoryImpl implements DisplayPreparationRepository {
     deviceId,
     request,
     ready: ready,
+    connectionId: connectionId,
     imageCount: imageCount,
     audioReady: audioReady,
   );

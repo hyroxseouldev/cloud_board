@@ -218,7 +218,9 @@ test('lost pair response retried after unpair and exact code reuse cannot regist
 });
 test('unpair atomically revokes exact mapping and blocks old reconnection without touching class/other TV', () => {
   const root = started(); root.users.owner.devices.other = {id: 'other', paired: true, displayUid: 'other-tv'};
+  root.users.owner.displayVersionChecks = {tv: {report: {build: '82'}}, other: {report: {build: '41'}}};
   const result = run(root, owner, 'unpair');
+  assert.deepEqual(result.root.users.owner.displayVersionChecks, {other: {report: {build: '41'}}});
   assert.equal(result.root.displayAccess['tv-user'], undefined);
   assert.equal(result.root.users.owner.devices.tv, undefined);
   assert.deepEqual(result.root.users.owner.activeSession, root.users.owner.activeSession);

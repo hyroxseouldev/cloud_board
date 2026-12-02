@@ -141,7 +141,7 @@ test('prechecked cohort selection preserves admission and restricts playback', {
       await reason(f.commit(), 'media_lease_invalid');
       await realtime.ref(`displayConnectionRevocations/${f.uid('a')}`).remove();
       for (const bad of [{revision: 0}, {manifestHash: 'stale'}, {audioReady: false}, {imageCount: 0},
-        {status: 'failed'}, {checkedAtMs: baseNow - 1}, {checkedAtMs: baseNow + 5001}]) {
+        {connectionId: 'stale-socket'}, {status: 'failed'}, {checkedAtMs: baseNow - 1}, {checkedAtMs: baseNow + 5001}]) {
         await f.receipt('a'); await f.user.child('displayPreparation/responses/a').update(bad);
         await reason(f.commit(), 'session_changed');
       }
